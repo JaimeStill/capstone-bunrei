@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.bunrei
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** profiles
+- **Branch:** profiles
 
 ## Tasks
 
@@ -15,11 +15,104 @@
 7. [x] state
 8. [x] document-extraction
 9. [x] api
-10. [ ] jobs
-11. [ ] prompts
-12. [ ] event-stream
-13. [ ] tool-packaging
-14. [ ] foundation-notes
+10. [ ] profiles
+11. [ ] messaging-follow
+12. [ ] jobs
+13. [ ] prompts
+14. [ ] event-stream
+15. [ ] tool-packaging
+16. [ ] foundation-notes
+
+## Task brief · profiles
+
+**Problem**
+
+Bunrei takes jobs but can't run any. No processing profile exists, so nothing builds a docinfer
+pipeline, ListProfiles answers 404, and Submit accepts any profile name. Bunrei also has no
+gateway key. docinfer's settings and pipeline assembly live inside cmd/docinfer, where no other
+host can reach them. `jobs` needs the pipelines first.
+
+**Behaviors**
+1. docinfer exports a `profile` package. It holds each capability's settings as JSON (vision,
+   transcription, extraction with `window_runes`, embeddings with its chunker, plus pending, batch
+   bytes, embed batch, and words per second) and validates them under docinfer's no-defaults rule.
+2. The package resolves each capability's served model from its client's model listing (the
+   entry's `root`), else from `served_model`. It refuses a listing that disagrees with
+   `served_model`, and a capability that has neither, naming the capability, the endpoint, and the
+   model.
+3. The package builds a `docinfer.Pipeline` from the settings, the host's clients for each
+   capability and the tokenizer, a `Bounds` the host passes in, and a cache. Each host keeps its
+   own transport, environment, and reports.
+4. cmd/docinfer builds through the package. Its configuration keys, `layer_words` among them, and
+   its environment, manifests, and reports are unchanged. It gains an `extraction` block, and a run
+   option that names an extract (name, prompt, schema) to run.
+5. Bunrei's configuration holds a gateway section (Torii's base URL for each alias, its response
+   header timeout, and the token from `AI_GATEWAY_TOKEN`), per-replica bounds (vision 4,
+   transcription 32, extraction 4, embeddings 4), and named, versioned profiles, each one set of the
+   package's settings. The starting profile follows docinfer's acceptance: Gemma 4's card sampling,
+   `max_pixels` 2,580,480, `layer_words` 100, chat transcription at temperature 0 with `max_tokens`
+   512, e5's input types, 8,192 chunk runes, and `window_runes` 100,000.
+6. At startup Bunrei resolves every profile's served models and builds one pipeline per profile.
+   All share one `Bounds` and docinfer's PostgreSQL cache. A profile that can't resolve fails the
+   start, naming the profile and capability.
+7. ListProfiles at `GET /api/profiles` returns a bare JSON array of `client.Profile`: each name with
+   its pipeline's resolved docinfer `Profile`, in configuration order.
+8. Submit and CompleteUpload refuse a profile Bunrei doesn't serve with a 422
+   `urn:standards-lab:bunrei:problem:unknown-profile`, before anything is staged or appended. They
+   refuse the same way any extract (Extract, Document, or Timeline) on a profile that has no
+   extraction model.
+9. The `client` module exports `ProblemUnknownProfile` and `ErrUnknownProfile`;
+   `Client.ListProfiles` returns the served profiles. Released as `client/v0.2.0`.
+10. Bunrei holds its gateway key in an age-encrypted fnox file with one age provider (recipients
+    `laptop` and `backup`), wired through mise. Its check runs a secrets lint that refuses an
+    undescribed secret, a plaintext value, a tracked age key, and an unignored local override.
+11. Torii admits Bunrei's bulk key: the key-list entry `bunrei`, class `bulk`, is in ai-hosting's
+    key list, and gb10-2 has rendered it. A live test, gated on the token, resolves the starting
+    profile against Torii and embeds one text under the key.
+
+**Test seams**
+- The `profile` package's API, against go-ai's `aitest` servers.
+- cmd/docinfer's existing integration tier.
+- Bunrei's HTTP API through `client.Client`, with `aitest` standing in for Torii.
+- The live tier, gated on `AI_GATEWAY_TOKEN`.
+
+**Slices**
+1. **Upgrade docinfer**: go-ai v0.6.0 in the base, cmd/docinfer, and acceptance modules, go-core
+   v0.14.0 in cmd/docinfer; done when docinfer's currency exits 0 and its check passes.
+   (ai-hosting reports only a held item; capstone-bunrei is current.)
+2. **docinfer's `profile` package** (behaviors 1–3), with v0.7.0's changelog entry.
+3. **cmd/docinfer on the package** (behavior 4), with its next changelog entry.
+4. **Bunrei's profiles** (behaviors 5–6), on docinfer v0.7.0 and go-ai v0.6.0 through a transient
+   `replace` removed once v0.7.0 is tagged, before Bunrei merges.
+5. **ListProfiles and the refusals** (behaviors 7–8), through the client.
+6. **The client module's release readiness** (behavior 9).
+7. **Secrets** (behavior 10), with the README's configuration.
+8. **The key** (behavior 11): the session runs `hosting key issue bunrei bulk` on Bunrei's
+   repository, commits Bunrei's fnox file and ai-hosting's key list on the `profiles` branches;
+   once ai-hosting merges, it renders on gb10-2 over ssh in its own call, then runs the live test.
+
+**Out of scope**
+
+Running jobs (workers, dispatch, checkpoint, dead letters, fencing, working directory: `jobs`);
+following a subject (`messaging-follow`); prompt overrides (`prompts`); stage, inference, and
+batch events (`event-stream`); renaming `layer_words`; any change to docproc, go-messaging, or
+Torii's routes and classes; tool packaging.
+
+**Door**
+
+One-way for the tags, which reach consumers outside the repositories, and in practice for the key:
+its ciphertext enters Bunrei's public history and the render admits it on the live gateway
+(withdrawn by `hosting key revoke bunrei` and another render). Everything else is two-way.
+
+**Release**
+- docinfer: `v0.7.0`, then, on its `profiles-require` branch, `postgres/v0.1.5` and
+  `cmd/docinfer/v0.5.0`.
+- capstone-bunrei: `client/v0.2.0`. The service itself is not tagged.
+- ai-hosting: no tag.
+
+## Progress
+
+slices 0/8 committed · standards — · spec — · editor —
 
 ## Decisions
 
@@ -81,7 +174,6 @@
   marking long texts incomplete, and langchaingo's map-reduce chain.
 - document-extraction: `job` yields no checkpoint while `Document` is set; Bunrei's `jobs` resumes
   such a job from the start. Rejected carrying text SHA-256s in `Checkpoint`.
-
 - api: Submit and CompleteUpload enqueue each job on BUNREI_WORK; `jobs` only consumes it.
 - api: CancelJob cancels only a `queued` job; `jobs`' fencing ends a started one.
 - api: ListProfiles is `GET /api/profiles`, a bare JSON array of `client.Profile`; `jobs` serves it.
@@ -89,6 +181,25 @@
 - api: Bunrei's own Commands and Queries refuse with `client`'s
   `urn:standards-lab:bunrei:problem:<name>` types; the upload protocol keeps go-web-sdk's and the
   draft's types, and an unmatched route keeps `about:blank`.
+- profiles: a library that serves several hosts exports its settings and their assembly; each host
+  keeps its own transport, environment, and reports. docinfer's `profile` package (v0.7.0) builds
+  pipelines for cmd/docinfer and Bunrei. Rejected: Bunrei's own copy of cmd/docinfer's config.
+- profiles: one `docinfer.Pipeline` per profile, one shared `Bounds` per replica (vision 4,
+  transcription 32, extraction 4, embeddings 4): the bulk key's in-flight cap ai-hosting leaves to
+  Bunrei.
+- profiles: served models resolve at startup from the listing's `root`, else `served_model`; a
+  profile that resolves neither fails the start.
+- profiles: `layer_words` keeps its name everywhere (100); `window_runes` is 100,000.
+- profiles: an unknown profile, and any extract on a profile with no extraction model, is a 422
+  `unknown-profile` at Submit and CompleteUpload (`client/v0.2.0`).
+- profiles: Bunrei's gateway key is consumer `bunrei`, class `bulk`, as `AI_GATEWAY_TOKEN`.
+- jobs: fencing follows the job's subject through go-messaging's `Journal.Follow`, a headers-only
+  ordered consumer on nats, built by `messaging-follow`. Rejected: polling `Read`, a KV watch, a
+  core NATS subscription, cancellation on the queue's delivery context.
+- jobs: appends only `started`, `checkpoint`, `attempt.failed`, `completed`, `failed`, and
+  `cancelled`; `event-stream` appends the rest; until then `completed` counts no batches.
+- jobs: `workers` defaults to max(1, GOMAXPROCS/2) with an override; memory (2 GiB per tool) and
+  disk (`dispatch.Limits.Bytes` per job) are the operator's sizing.
 
 ## Pending edits
 
@@ -100,19 +211,18 @@
 - capstone-data-intelligence · `context/chunks.md`, "Fields" and "Source occurrence": a source's
   text SHA-256 is its `sha256` when present, else its `output`'s; a metadata source may carry the
   record output it renders, whose `sha256` is the record's, not the text's; links move to docinfer
-  v0.4.0 and docproc v0.10.0. The change reaches `.mikoshi`'s `ingest`, `contexts` and `lineage`
-  tasks and `.bunrei`'s `api` task.
+  v0.4.0 and docproc v0.10.0. It reaches `.mikoshi`'s `ingest`, `contexts`, and `lineage`.
 - coordinator · `docs/data-intelligence.md`, "Text layer and vision": cite docs-corpus v0.2.0, not
-  the retired ~/docs pool. The `text-layer` bullet: resolved by docinfer v0.5.0's layer-word skip,
-  starting at 100 words; correct the claim that two-column layers interleave their columns: the
-  finding shows pdftotext reads column by column, and the misses are words split across columns. The
-  `vision` bullet: resolved by keeping the starting vision prompt and card sampling, since over
+  the retired ~/docs pool. `text-layer`: resolved by docinfer v0.5.0's layer-word skip at 100
+  words; correct the claim that two-column layers interleave their columns: the
+  finding shows pdftotext reads column by column, and the misses are words split across columns.
+  `vision`: resolved by keeping the starting vision prompt and card sampling, since over
   docs-corpus v0.2.0 only 2 of 1,234 pages with at least 100 layer words come back described, both
   one unreadable table (docinfer's `docs/acceptance.md`, "Described pages").
 - coordinator · `docs/data-intelligence.md`, "docinfer's configuration": add the vision
   layer-word threshold, cmd/docinfer's `vision.layer_words`, starting at 100, to be tuned from
   the thresholds docinfer's `docs/acceptance.md` measures ("The layer-word threshold"), and
-  docinfer's `Extraction.WindowRunes`, which Bunrei sets at `jobs`.
+  `Extraction.WindowRunes`, 100,000 in Bunrei; hosts build through docinfer's `profile` package.
 - docs-corpus · `docs/baseline.md`, "v0.2.0": add the runs `docproc-v0.10.0/` (binaries
   `bin-v0.10.0/`) and `docinfer/text-layer/`; link docinfer's
   `docs/acceptance.md#docs-corpus-v020-with-the-text-layer-skip`.
@@ -132,20 +242,18 @@
   the work-queue package as `messaging.Queue` (its `docs/usage.md`, "The work queue"). "The
   capability ledger": add a row, a work queue of durable jobs with extension, a retry limit,
   backoff, and dead letters, classed Standard as `messaging.Queue`, apart from `Broker`.
-- docproc · `context/bunrei.md`: "The profile": a profile holds the vision prompt and sampling; its
-  vision and transcription prompts are defaults an active runtime override replaces; "the extraction
-  spec" becomes three optional extracts. "A job": the work queue, not the replica, extends a running
-  delivery, and `docinfer.Options.Final` comes from `messaging.Worker.Final`. "A dead last
-  delivery": closed; the queue dead-letters a delivery past `MaxDeliver` without running its
-  handler, and Bunrei appends `failed` from the dead-letter subject. The stores diagram: BUNREI_WORK
-  also holds the queue's dead-letter subject and the subjects under it. "Requests to go-messaging":
-  v0.4.0's `messaging.Journal` meets "A publish on a subject the caller names" with a guarded append
-  and a bounded read, and v0.5.0's queue meets the in-progress acknowledgement with its own
-  extension of a running delivery.
+- docproc · `context/bunrei.md`: "The profile": the vision prompt and sampling; its vision and
+  transcription prompts are defaults a runtime override replaces; "the extraction spec" becomes
+  three optional extracts. "A job": the work queue extends a running delivery; "Fencing" follows
+  through `Journal.Follow`; `docinfer.Options.Final` comes from `messaging.Worker.Final`. "A dead
+  last delivery": closed; the queue dead-letters past `MaxDeliver` without running the handler,
+  and Bunrei appends `failed` from the dead-letter subject, which BUNREI_WORK holds (the stores
+  diagram). "Requests to go-messaging": v0.4.0's `messaging.Journal` meets "A publish on a subject
+  the caller names" with a guarded append and a bounded read; v0.5.0's queue extends a running
+  delivery itself.
 - coordinator · roadmap: `state` summary drops "uploads"; `event-stream` takes in-order delivery
-  within a group; `jobs` takes following one job's subject for fencing, emptying docproc's working
-  directory at startup, ListProfiles, the unknown-profile refusal, cancelling a started job,
-  and drops the enqueue.
+  within a group; `jobs` takes emptying docproc's working directory at startup and cancelling a
+  started job, and drops the enqueue.
 - capstone-data-intelligence · `context/protocol.md` "Ownership" and "The client module";
   `context/events.md` "Ownership": `state` creates `client` with the job types; `api` completes and
   releases it. `client` requires docinfer v0.6.0 and docproc v0.10.0, and its `Version`, `1`, is
@@ -172,12 +280,15 @@
 - capstone-data-intelligence · `context/protocol.md`, `events.md`, `athena.md`: docinfer v0.6.0
   builds both scopes as `Options.Document` and `Options.Timeline`; Submit, CompleteUpload, and
   `queued` carry all three extracts under the 256 KiB cap; `inference` carries `scope`.
-  `protocol.md`: `api`'s 409s, problem URNs, base64 Submit, upload's problems.
+  `protocol.md`: `api`'s 409s, problem URNs, base64 Submit, upload's problems; `profiles`' 422
+  `unknown-profile` and `client/v0.2.0`.
 - coordinator · roadmap backlog entries: picture metadata beyond EXIF (IPTC, maker notes, reverse
   geocoding); rendering Skype conversation records (`MediaMailConversation`: topic, start, end,
   missed) as metadata text; go-ai's default transcription instruction (sent when docinfer's
   prompt is empty) absent from docinfer's transcription cache key; a Mikoshi prompt-tuning view
   over Bunrei's prompt override Queries and Commands; appending several events atomically
-  (JetStream atomic batch publish, once nats.go has a client API); a Postgres `SKIP LOCKED`
-  provider of go-messaging's work-queue contract; docinfer cache retention; extraction in
-  cmd/docinfer.
+  (JetStream atomic batch publish, once nats.go supports it); a Postgres `SKIP LOCKED`
+  provider of go-messaging's work-queue contract; docinfer cache retention.
+- architecture · `principles/tool-beside-library.md`: a library with several hosts exports its
+  settings and their assembly; hosts keep their own transport (docinfer's `profile`).
+- coordinator · `docs/data-intelligence.md`, "Distribution": Bunrei's bounds and `workers`.
