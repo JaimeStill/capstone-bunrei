@@ -21,6 +21,7 @@ import (
 	"github.com/JaimeStill/capstone-bunrei/domain/submissions"
 	"github.com/JaimeStill/capstone-bunrei/domain/uploads"
 	"github.com/JaimeStill/capstone-bunrei/internal/config"
+	"github.com/JaimeStill/capstone-bunrei/pipelines"
 )
 
 // App is the application layer: the dependency graph that describes the
@@ -50,6 +51,10 @@ type Nodes struct {
 	// store of each job's staged input, both over the storage node.
 	// JobJournal is the NATS broker that owns the BUNREI_JOBS stream, and
 	// WorkQueue the NATS work queue that owns the BUNREI_WORK stream.
+	// Pipelines is the lookup of each profile's docinfer pipeline, over the
+	// gateway's clients, the replica's bounds, and docinfer's cache on the
+	// sql; it is one of [App.Roots] until a domain node Uses it, and the
+	// server orders itself after it.
 	LifecycleConfig *graph.Node[lifecycle.Config]
 	Logger          *graph.Node[*slog.Logger]
 	Database        *graph.Node[*database.DB]
@@ -59,6 +64,7 @@ type Nodes struct {
 	Input           *graph.Node[*docstorage.Content]
 	JobJournal      *graph.Node[*nats.Broker]
 	WorkQueue       *graph.Node[*nats.Queue]
+	Pipelines       *graph.Node[*pipelines.Set]
 
 	// Admin (admin.go): the schema is one of [App.Roots] until a domain
 	// node Uses it, and the server orders itself after it, so the schema
@@ -128,12 +134,13 @@ func (a *App) Nodes() Nodes { return a.nodes }
 // service starts from: the server, which reaches the router, the readiness,
 // the logger, the writer node, the config node, and through the routes the
 // domain nodes and the infrastructure they Use; the reactors group, whose
-// members no Use reaches; and the schema, which reaches the database.
+// members no Use reaches; the schema, which reaches the database; and the
+// pipelines, which reach the sql.
 // [App.Run] builds this set plus the lifecycle config node the Coordinator
 // is configured from.
 func (a *App) Roots() []graph.Ref {
 	n := a.nodes
-	return []graph.Ref{n.Server, n.Reactors, n.Schema}
+	return []graph.Ref{n.Server, n.Reactors, n.Schema, n.Pipelines}
 }
 
 // Run runs the service as a web.Service over [App.Roots] until ctx ends,

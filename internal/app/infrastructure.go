@@ -1,9 +1,17 @@
 package app
 
 import (
+	"context"
+	"fmt"
 	"log/slog"
+	"net/http"
 
+	"github.com/standards-lab/docinfer"
+	docinferpg "github.com/standards-lab/docinfer/postgres"
+	"github.com/standards-lab/docinfer/profile"
 	docstorage "github.com/standards-lab/docproc/storage"
+	"github.com/standards-lab/go-ai"
+	"github.com/standards-lab/go-ai/format/completions"
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-core/lifecycle"
 	"github.com/standards-lab/go-core/logging"
@@ -14,6 +22,9 @@ import (
 	"github.com/standards-lab/go-storage/s3"
 	"github.com/standards-lab/sqlate"
 	pgdialect "github.com/standards-lab/sqlate/postgres"
+
+	"github.com/JaimeStill/capstone-bunrei/internal/config"
+	"github.com/JaimeStill/capstone-bunrei/pipelines"
 )
 
 func defineInfrastructure(g *graph.Graph, n *Nodes) {
@@ -26,6 +37,7 @@ func defineInfrastructure(g *graph.Graph, n *Nodes) {
 	n.Input = g.Define("input", n.newInput)
 	n.JobJournal = g.Define("job journal", n.newJobJournal)
 	n.WorkQueue = g.Define("work queue", n.newWorkQueue)
+	n.Pipelines = g.Define("pipelines", n.newPipelines)
 }
 
 func (n *Nodes) newLifecycleConfig(s *graph.Scope) (lifecycle.Config, error) {
@@ -77,4 +89,82 @@ func (n *Nodes) newJobJournal(s *graph.Scope) (*nats.Broker, error) {
 
 func (n *Nodes) newWorkQueue(s *graph.Scope) (*nats.Queue, error) {
 	return nats.NewQueue(s.Use(n.Config).NATSQueue)
+}
+
+func (n *Nodes) newPipelines(s *graph.Scope) (*pipelines.Set, error) {
+	cfg := s.Use(n.Config)
+	db := s.Use(n.SQL)
+	b := cfg.Bounds
+	bounds, err := docinfer.NewBounds(*b.Vision, *b.Transcription, *b.Extraction, *b.Embeddings)
+	if err != nil {
+		return nil, err
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = cfg.Gateway.ResponseHeaderTimeout.Duration()
+	gateway := gatewayClients{config: cfg.Gateway, http: &http.Client{Transport: transport}}
+
+	profiles := make([]pipelines.Profile, 0, len(cfg.Profiles))
+	for _, p := range cfg.Profiles {
+		clients, err := gateway.clients(p)
+		if err != nil {
+			return nil, fmt.Errorf("profile %q: %w", p.VersionedName(), err)
+		}
+		profiles = append(profiles, pipelines.Profile{Name: p.VersionedName(), Settings: p.Decoded, Clients: clients})
+	}
+	return pipelines.New(pipelines.Config{
+		Profiles: profiles,
+		Bounds:   bounds,
+		OpenCache: func(ctx context.Context) (docinfer.Cache, error) {
+			return docinferpg.New(ctx, db)
+		},
+	}), nil
+}
+
+type gatewayClients struct {
+	config config.GatewayConfig
+	http   *http.Client
+}
+
+func (g gatewayClients) clients(p config.ProfileConfig) (profile.Clients, error) {
+	s := p.Decoded
+	embedding := ai.EmbeddingProfile{InputTypes: p.InputTypes}
+	var c profile.Clients
+	var err error
+	if s.Vision != nil {
+		if c.Vision, err = g.client(s.Vision.Endpoint, ai.Options{}); err != nil {
+			return c, err
+		}
+	}
+	if s.Transcription != nil {
+		if c.Transcription, err = g.client(s.Transcription.Endpoint, ai.Options{TranscriptionMode: p.TranscriptionMode}); err != nil {
+			return c, err
+		}
+	}
+	if s.Extraction != nil {
+		if c.Extraction, err = g.client(s.Extraction.Endpoint, ai.Options{}); err != nil {
+			return c, err
+		}
+	}
+	if c.Embeddings, err = g.client(s.Embeddings.Endpoint, ai.Options{Embedding: embedding}); err != nil {
+		return c, err
+	}
+	c.Tokenizer, err = g.client(s.Embeddings.Tokenizer, ai.Options{Embedding: embedding})
+	return c, err
+}
+
+func (g gatewayClients) client(alias string, opts ai.Options) (*ai.Client, error) {
+	r := g.config.Retry
+	opts.Retry = ai.RetryPolicy{
+		MaxAttempts: *r.MaxAttempts,
+		BaseDelay:   r.BaseDelay.Duration(),
+		MaxDelay:    r.MaxDelay.Duration(),
+	}
+	if token := g.config.Token; token != "" {
+		opts.Token = func(context.Context) (string, error) { return token, nil }
+	}
+	client, err := ai.New(g.config.Aliases[alias], g.http, completions.New(completions.Options{}), opts)
+	if err != nil {
+		return nil, fmt.Errorf("alias %q: %w", alias, err)
+	}
+	return client, nil
 }

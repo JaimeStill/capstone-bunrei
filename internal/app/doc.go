@@ -6,7 +6,8 @@
 //   - infrastructure.go: defineInfrastructure, the lifecycle configuration
 //     and the services the application is composed on: the logger, the
 //     PostgreSQL pool, the object store, the content and input stores
-//     over it, and the JetStream job journal and work queue;
+//     over it, the JetStream job journal and work queue, and the
+//     pipelines of the processing profiles;
 //   - admin.go: defineAdmin, the administrative services, and their /admin
 //     mount;
 //   - domain.go: defineDomain, the domain services, and their /api mount;
@@ -28,7 +29,8 @@
 // and cannot fail. [App.Graph] and [App.Nodes] publish the graph and its
 // handles, so a caller can Observe or Replace a node before Run. [App.Run]
 // is the hot start plus shutdown: it runs a go-web-sdk web.Service, which
-// builds [App.Roots], the server, the reactors group, and the schema, plus
+// builds [App.Roots], the server, the reactors group, the schema, and the
+// pipelines, plus
 // the lifecycle config node, hands the System to go-core's lifecycle
 // Coordinator, and returns the process exit code. A constructor's error
 // fails the Build, and Run writes "service failed: " and the error, which
@@ -83,7 +85,22 @@
 // stream, which holds the jobs on bunrei.work and their dead letters on
 // bunrei.work.dead. Each provisions its stream on file storage at Start,
 // with the block's max age, and joins the readiness probe. The submissions
-// node enqueues on the work queue; no worker runs on it yet. An auth client
+// node enqueues on the work queue; no worker runs on it yet. The pipelines
+// are the root-level pipelines package's Set, the lookup of each processing
+// profile's docinfer pipeline by its versioned name, over one go-ai client
+// per capability of each profile and the tokenizer, built here against the
+// gateway block's alias for the capability's endpoint in Chat Completions,
+// with the block's retry policy, the token as the bearer token, a transport
+// whose response header timeout is the block's, the profile's
+// transcription mode on its transcription client, and its input types on
+// its embeddings and tokenizer clients; over one docinfer.Bounds of the
+// bounds block, which every pipeline shares; and over docinfer's PostgreSQL
+// cache on the sql, which every pipeline shares too. Its Start opens the
+// cache, resolves every profile's served models, and builds each pipeline,
+// so a profile that can't resolve fails the startup, naming the profile
+// and the capability; it joins no readiness check. It is one of
+// [App.Roots] until a domain node Uses it, and the server orders itself
+// after it, so no request is taken before every pipeline is built. An auth client
 // joins as the service grows, its own node, with any order it needs
 // declared on its Define line. A service whose value implements
 // lifecycle.Subsystem takes part in startup and shutdown through its own

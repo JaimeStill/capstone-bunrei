@@ -8,6 +8,8 @@
 //   - [Minimal], an unfinalized root configuration with only the required
 //     fields set, for tests that run Finalize themselves
 //   - [Config], a finalized root configuration whose composition performs
-//     no I/O
+//     no I/O, serving one profile
+//   - [ProfileSettings], [Aliases], and [Profile], a processing profile's
+//     settings, the gateway aliases they name, and a profile over them
 //   - [ClosedPort], a loopback port a connection attempt is refused on
 package configtest
