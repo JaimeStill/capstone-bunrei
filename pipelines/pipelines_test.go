@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -121,8 +122,14 @@ func TestStart_BuildsEachProfilesPipeline(t *testing.T) {
 	if pr.Embeddings.Model != "intfloat/multilingual-e5-large" || pr.Dimensions != 1024 {
 		t.Errorf("embeddings %+v, dimensions %d, want the listing's root and 1024", pr.Embeddings, pr.Dimensions)
 	}
+	if got, ok := set.Profile("standard@v1"); !ok || !reflect.DeepEqual(got, pr) {
+		t.Errorf("Profile(standard@v1) = %+v, %t; want the pipeline's Profile %+v", got, ok, pr)
+	}
 	if _, ok := set.Pipeline("standard@v3"); ok {
 		t.Error("Pipeline(standard@v3) holds one, want none for a profile not configured")
+	}
+	if _, ok := set.Profile("standard@v3"); ok {
+		t.Error("Profile(standard@v3) holds one, want none for a profile not configured")
 	}
 }
 

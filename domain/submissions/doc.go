@@ -13,6 +13,10 @@
 // retry with another request is refused. The record expires after the retention, and the
 // [Reclaimer] go-database's sweeper runs deletes it.
 //
+// Submit and CompleteUpload each take a profile from the [Profiles] lookup the composition root
+// gives [New], and refuse, before anything is recorded, staged, or appended, a profile it doesn't
+// serve, or an extract asked of a profile whose resolved docinfer Profile has no extraction.
+//
 // Complete stages a completed upload's file under the input prefix by its SHA-256 and records
 // the completed upload in a PostgreSQL row keyed by the upload's ID, with the file's SHA-256,
 // name, media type, and size; a second completion of the upload finds the row in place.
@@ -23,6 +27,7 @@
 //
 // The package's API:
 //
+//   - [Profiles]: the lookup of the profiles a request may name.
 //   - [Service], built by [New]: [Service.Submit], [Service.Complete],
 //     [Service.CompleteUpload], [Service.Limit], [Service.Reclaimer], and
 //     [Service.UploadReclaimer].
@@ -31,6 +36,6 @@
 //   - [Routes] and [UploadRoutes]: the route groups the composition root mounts, each refusal a
 //     problem typed by one of client's Problem constants.
 //   - [ExtractionLimit]: the most bytes the three extracts marshal to together.
-//   - [ErrInvalid], [ErrContentTooLarge], [ErrExtractionTooLarge], [ErrConflict], and
-//     [ErrUploadNotFound].
+//   - [ErrInvalid], [ErrContentTooLarge], [ErrExtractionTooLarge], [ErrUnknownProfile],
+//     [ErrConflict], and [ErrUploadNotFound].
 package submissions

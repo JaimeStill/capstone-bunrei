@@ -3,15 +3,55 @@
 package integration_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/nats-io/nats.go/jetstream"
+
 	"github.com/JaimeStill/capstone-bunrei/integration"
 	"github.com/JaimeStill/capstone-bunrei/internal/config"
 	"github.com/JaimeStill/capstone-bunrei/internal/config/configtest"
 )
+
+func servedProfiles(t *testing.T, profiles ...config.ProfileConfig) string {
+	t.Helper()
+	b, err := json.Marshal(config.ProfilesConfig(profiles))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "BUNREI_PROFILES=" + string(b)
+}
+
+func withoutExtraction(t *testing.T, p config.ProfileConfig) config.ProfileConfig {
+	t.Helper()
+	var settings map[string]json.RawMessage
+	if err := json.Unmarshal(p.Settings, &settings); err != nil {
+		t.Fatal(err)
+	}
+	delete(settings, "extraction")
+	b, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Settings = b
+	return p
+}
+
+func lastSequence(t *testing.T, js jetstream.JetStream, stream string) uint64 {
+	t.Helper()
+	s, err := js.Stream(context.Background(), stream)
+	if err != nil {
+		t.Fatalf("stream %s: %v", stream, err)
+	}
+	info, err := s.Info(context.Background())
+	if err != nil {
+		t.Fatalf("stream %s info: %v", stream, err)
+	}
+	return info.State.LastSeq
+}
 
 func TestProfiles_StartResolvesEveryProfile(t *testing.T) {
 	torii := integration.Torii(t, integration.Listing...)

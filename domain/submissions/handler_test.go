@@ -117,6 +117,16 @@ func TestRoutes_RefusalsAreBunreiProblems(t *testing.T) {
 			r.Document = extract(strings.Repeat("x", submissions.ExtractionLimit))
 			return must(json.Marshal(r))
 		}, http.StatusRequestEntityTooLarge, client.ProblemExtractionTooLarge},
+		{"a profile not served", func() []byte {
+			r := request()
+			r.Profile = "standard@v9"
+			return must(json.Marshal(r))
+		}, http.StatusUnprocessableEntity, client.ProblemUnknownProfile},
+		{"an extract of a profile without extraction", func() []byte {
+			r := request()
+			r.Profile = "plain@v1"
+			return must(json.Marshal(r))
+		}, http.StatusUnprocessableEntity, client.ProblemUnknownProfile},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
@@ -190,6 +200,16 @@ func TestUploadRoutes_RefusalsAreBunreiProblems(t *testing.T) {
 			r.Document = extract(strings.Repeat("x", submissions.ExtractionLimit))
 			return must(json.Marshal(r))
 		}, http.StatusRequestEntityTooLarge, client.ProblemExtractionTooLarge},
+		{"a profile not served", nil, func() []byte {
+			r := completeRequest(up)
+			r.Profile = "standard@v9"
+			return must(json.Marshal(r))
+		}, http.StatusUnprocessableEntity, client.ProblemUnknownProfile},
+		{"an extract of a profile without extraction", nil, func() []byte {
+			r := completeRequest(up)
+			r.Profile = "plain@v1"
+			return must(json.Marshal(r))
+		}, http.StatusUnprocessableEntity, client.ProblemUnknownProfile},
 		{"an unknown upload", func(f *fixture) { f.rec.Queue(sqltest.Response{Columns: completedColumns}) }, func() []byte {
 			return must(json.Marshal(completeRequest(up)))
 		}, http.StatusNotFound, client.ProblemUploadNotFound},

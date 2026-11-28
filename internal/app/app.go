@@ -18,6 +18,7 @@ import (
 
 	"github.com/JaimeStill/capstone-bunrei/domain/jobs"
 	"github.com/JaimeStill/capstone-bunrei/domain/outputs"
+	"github.com/JaimeStill/capstone-bunrei/domain/profiles"
 	"github.com/JaimeStill/capstone-bunrei/domain/submissions"
 	"github.com/JaimeStill/capstone-bunrei/domain/uploads"
 	"github.com/JaimeStill/capstone-bunrei/internal/config"
@@ -53,8 +54,8 @@ type Nodes struct {
 	// WorkQueue the NATS work queue that owns the BUNREI_WORK stream.
 	// Pipelines is the lookup of each profile's docinfer pipeline, over the
 	// gateway's clients, the replica's bounds, and docinfer's cache on the
-	// sql; it is one of [App.Roots] until a domain node Uses it, and the
-	// server orders itself after it.
+	// sql; the profiles Use it, so it starts before the server takes a
+	// request.
 	LifecycleConfig *graph.Node[lifecycle.Config]
 	Logger          *graph.Node[*slog.Logger]
 	Database        *graph.Node[*database.DB]
@@ -71,14 +72,16 @@ type Nodes struct {
 	// is current before the service takes a request.
 	Schema *graph.Node[*admin.Service]
 
-	// Domain (domain.go): the job root over the job journal; the uploads
-	// store over the sql and the storage; Submit over the sql, the input,
-	// the job root, and the work queue; and GetOutput over the content,
-	// each ordered after the schema as every domain node is. Submit, the
-	// job root, GetOutput, and the uploads store mount their routes, the
-	// uploads store's completing Submit's Complete, and the sweeper Uses
-	// the uploads store and Submit for their reclaimers.
+	// Domain (domain.go): the job root over the job journal; ListProfiles
+	// over the pipelines; the uploads store over the sql and the storage;
+	// Submit over the sql, the profiles, the input, the job root, and the
+	// work queue; and GetOutput over the content, each ordered after the
+	// schema as every domain node is. Submit, the job root, ListProfiles,
+	// GetOutput, and the uploads store mount their routes, the uploads
+	// store's completing Submit's Complete, and the sweeper Uses the
+	// uploads store and Submit for their reclaimers.
 	Jobs        *graph.Node[*jobs.Service]
+	Profiles    *graph.Node[*profiles.Service]
 	Uploads     *graph.Node[*uploads.Service]
 	Submissions *graph.Node[*submissions.Service]
 	Outputs     *graph.Node[*outputs.Service]
@@ -133,14 +136,14 @@ func (a *App) Nodes() Nodes { return a.nodes }
 // Roots returns the service's root set, the nodes a Build of the whole
 // service starts from: the server, which reaches the router, the readiness,
 // the logger, the writer node, the config node, and through the routes the
-// domain nodes and the infrastructure they Use; the reactors group, whose
-// members no Use reaches; the schema, which reaches the database; and the
-// pipelines, which reach the sql.
+// domain nodes and the infrastructure they Use, the pipelines among them;
+// the reactors group, whose members no Use reaches; and the schema, which
+// reaches the database.
 // [App.Run] builds this set plus the lifecycle config node the Coordinator
 // is configured from.
 func (a *App) Roots() []graph.Ref {
 	n := a.nodes
-	return []graph.Ref{n.Server, n.Reactors, n.Schema, n.Pipelines}
+	return []graph.Ref{n.Server, n.Reactors, n.Schema}
 }
 
 // Run runs the service as a web.Service over [App.Roots] until ctx ends,

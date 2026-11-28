@@ -8,6 +8,12 @@ sub-module only; the service at the repository root is not released as a module.
 
 ## [Unreleased]
 
+### Added
+
+- `ProblemUnknownProfile`, `urn:standards-lab:bunrei:problem:unknown-profile`, a 422 refusing a
+  `Submit` or `CompleteUpload` that names a profile Bunrei doesn't serve or asks an extract of a
+  profile without extraction, and its sentinel `ErrUnknownProfile`.
+
 ## [v0.1.0] - 2026-11-28
 
 ### Added

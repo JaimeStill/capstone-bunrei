@@ -29,8 +29,7 @@
 // and cannot fail. [App.Graph] and [App.Nodes] publish the graph and its
 // handles, so a caller can Observe or Replace a node before Run. [App.Run]
 // is the hot start plus shutdown: it runs a go-web-sdk web.Service, which
-// builds [App.Roots], the server, the reactors group, the schema, and the
-// pipelines, plus
+// builds [App.Roots], the server, the reactors group, and the schema, plus
 // the lifecycle config node, hands the System to go-core's lifecycle
 // Coordinator, and returns the process exit code. A constructor's error
 // fails the Build, and Run writes "service failed: " and the error, which
@@ -98,9 +97,9 @@
 // cache on the sql, which every pipeline shares too. Its Start opens the
 // cache, resolves every profile's served models, and builds each pipeline,
 // so a profile that can't resolve fails the startup, naming the profile
-// and the capability; it joins no readiness check. It is one of
-// [App.Roots] until a domain node Uses it, and the server orders itself
-// after it, so no request is taken before every pipeline is built. An auth client
+// and the capability; it joins no readiness check. The profiles node Uses
+// it, so it sits in a layer below the server, and no request is taken
+// before every pipeline is built. An auth client
 // joins as the service grows, its own node, with any order it needs
 // declared on its Define line. A service whose value implements
 // lifecycle.Subsystem takes part in startup and shutdown through its own
@@ -135,6 +134,9 @@
 // itself after the work queue and the schema too, so the domain layer
 // starts after all of its infrastructure and after the migrations; every
 // domain node orders itself after the schema. The submissions node Uses it.
+// The profiles node is domain/profiles's Service, ListProfiles and the
+// lookup of one profile, over the pipelines; it mounts /api/profiles, and
+// the submissions node Uses it to refuse a profile Bunrei doesn't serve.
 // The uploads node is domain/uploads's Service, go-web-sdk's upload.Store
 // over the sql and the storage, its chunks under the objects block's upload
 // prefix; it mounts /api/uploads, go-web-sdk's upload handler, with the
@@ -142,9 +144,9 @@
 // block's lifetime, each completed upload handed to the submissions node's
 // Complete, and the sweeper Uses it for its reclaimer. The submissions node
 // is domain/submissions's Service, Submit, Complete, and CompleteUpload,
-// over the sql, the input, the job root, and the work queue, handed the
-// submissions block's small-document limit and retention and the uploads
-// block's lifetime; it mounts /api/jobs, Submit, and
+// over the sql, the profiles, the input, the job root, and the work queue,
+// handed the submissions block's small-document limit and retention and the
+// uploads block's lifetime; it mounts /api/jobs, Submit, and
 // /api/uploads/{id}/complete, CompleteUpload, and the sweeper Uses it for
 // its two reclaimers. The jobs node mounts /api/jobs/{id}, GetJob, and
 // /api/jobs/{id}/cancel, CancelJob. The outputs node is domain/outputs's

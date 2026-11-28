@@ -151,6 +151,7 @@ func TestSweep_ReclaimsAnAgedCompletedUpload(t *testing.T) {
 	start(t, "database", sys.Get(n.Database))
 	start(t, "storage", sys.Get(n.Storage))
 	start(t, "schema", sys.Get(n.Schema))
+	start(t, "pipelines", sys.Get(n.Pipelines))
 
 	ctx := context.Background()
 	submit := sys.Get(n.Submissions)
@@ -166,7 +167,7 @@ func TestSweep_ReclaimsAnAgedCompletedUpload(t *testing.T) {
 	aged := complete("a document completed a while ago")
 	time.Sleep(2500 * time.Millisecond)
 	fresh := complete("a document just completed")
-	if _, err := submit.CompleteUpload(ctx, client.CompleteUpload{Upload: aged, Profile: "standard@1"}); !errors.Is(err, submissions.ErrUploadNotFound) {
+	if _, err := submit.CompleteUpload(ctx, client.CompleteUpload{Upload: aged, Profile: "standard@v1"}); !errors.Is(err, submissions.ErrUploadNotFound) {
 		t.Errorf("CompleteUpload of the aged upload before its reclaim = %v, want ErrUploadNotFound", err)
 	}
 

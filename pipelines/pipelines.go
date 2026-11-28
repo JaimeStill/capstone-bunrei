@@ -124,6 +124,16 @@ func (s *Set) Pipeline(name string) (*docinfer.Pipeline, bool) {
 	return p, ok
 }
 
+// Profile returns the resolved docinfer Profile of the pipeline of the profile name names, and
+// whether the Set holds it.
+func (s *Set) Profile(name string) (docinfer.Profile, bool) {
+	p, ok := s.pipelines[name]
+	if !ok {
+		return docinfer.Profile{}, false
+	}
+	return p.Profile(), true
+}
+
 // Names returns the versioned name of each profile the Set holds a pipeline of, in its
 // configuration's order: none before a successful Start.
 func (s *Set) Names() []string {

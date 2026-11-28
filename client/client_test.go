@@ -262,6 +262,7 @@ func TestProblem_SentinelsMatchByType(t *testing.T) {
 		client.ProblemJobEnded:           client.ErrJobEnded,
 		client.ProblemOutputNotFound:     client.ErrOutputNotFound,
 		client.ProblemUploadNotFound:     client.ErrUploadNotFound,
+		client.ProblemUnknownProfile:     client.ErrUnknownProfile,
 	}
 	for typ := range sentinels {
 		err := error(&client.Problem{Type: typ, Status: 499, Detail: "d"})
