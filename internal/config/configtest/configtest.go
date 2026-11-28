@@ -1,10 +1,12 @@
 package configtest
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"testing"
 
+	"github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-core/logging"
 
 	"github.com/JaimeStill/capstone-bunrei/internal/config"
@@ -25,12 +27,53 @@ func Minimal() *config.Config {
 	return cfg
 }
 
+// ProfileSettings is a processing profile's settings, docinfer's profile
+// package's Settings as JSON, the starting profile's over the gateway's
+// vision, audio, agent, and embedding aliases.
+const ProfileSettings = `{
+	"vision": {
+		"endpoint": "vision", "model": "vision", "prompt": "Describe the image.", "max_tokens": 2048,
+		"native": {"temperature": 1.0, "top_p": 0.95, "top_k": 64}, "max_pixels": 2580480, "layer_words": 100
+	},
+	"transcription": {"endpoint": "audio", "model": "audio", "max_tokens": 512, "native": {"temperature": 0}},
+	"extraction": {"endpoint": "agent", "model": "agent", "max_tokens": 4096, "window_runes": 100000},
+	"embeddings": {
+		"endpoint": "embedding", "model": "embedding", "dimensions": 1024, "tokenizer": "embedding",
+		"batch": 16, "chunk_size": 480, "chunk_runes": 8192
+	},
+	"pending": 16, "batch_bytes": 524288, "words_per_second": 8
+}`
+
+// Aliases maps each of the gateway's aliases ProfileSettings names to
+// baseURL, the API root one stand-in endpoint answers every alias at.
+func Aliases(baseURL string) map[string]string {
+	return map[string]string{"vision": baseURL, "audio": baseURL, "agent": baseURL, "embedding": baseURL}
+}
+
+// Profile returns a processing profile of name and version over
+// ProfileSettings, in chat-mode transcription with e5's input types,
+// unfinalized.
+func Profile(name string, version int) config.ProfileConfig {
+	return config.ProfileConfig{
+		Name:              name,
+		Version:           version,
+		TranscriptionMode: ai.TranscribeChat,
+		InputTypes: map[ai.InputType]ai.InputConvention{
+			ai.InputDocument: {Prefix: "passage: "},
+			ai.InputQuery:    {Prefix: "query: "},
+		},
+		Settings: json.RawMessage(ProfileSettings),
+	}
+}
+
 // Config returns a finalized Config whose composition performs no I/O: the
 // server on a loopback ephemeral port, debug logging so requests leave
-// records, and the database, the object store, and the NATS broker and
-// work queue each aimed at a closed loopback port, so each connection is
-// refused immediately instead of timing out, and the store tries once
-// rather than retrying. The empty prefix disables environment overrides.
+// records, and the database, the object store, the NATS broker and work
+// queue, and the gateway's aliases each aimed at a closed loopback port, so
+// each connection is refused immediately instead of timing out, and the
+// store tries once rather than retrying. It serves one profile,
+// standard@v1, built from Profile. The empty prefix disables environment
+// overrides.
 func Config(t *testing.T) *config.Config {
 	t.Helper()
 	cfg := Minimal()
@@ -48,6 +91,8 @@ func Config(t *testing.T) *config.Config {
 	nats := fmt.Sprintf("nats://127.0.0.1:%d", ClosedPort(t))
 	cfg.NATS.URL = nats
 	cfg.NATSQueue.URL = nats
+	cfg.Gateway.Aliases = Aliases(fmt.Sprintf("http://127.0.0.1:%d/v1", ClosedPort(t)))
+	cfg.Profiles = config.ProfilesConfig{Profile("standard", 1)}
 	if err := cfg.Finalize(""); err != nil {
 		t.Fatalf("finalize hermetic config: %v", err)
 	}

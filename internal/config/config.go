@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 
 	libconfig "github.com/standards-lab/go-core/config"
@@ -18,7 +19,8 @@ const envPrefix = "bunrei"
 // (the log, the server, the database connection, the storage connection, the
 // BUNREI_JOBS stream's NATS broker, and the BUNREI_WORK stream's NATS work
 // queue) plus the service-owned read policy, object layout, upload policy,
-// submission policy, and sweep policy. It embeds the lifecycle
+// submission policy, sweep policy, model gateway, replica bounds, and
+// processing profiles. It embeds the lifecycle
 // Coordinator's configuration by value and untagged, so its
 // shutdown_timeout is a top-level key and ShutdownTimeout a promoted field;
 // Config.Config is that lifecycle block, the one the composition root hands
@@ -37,6 +39,9 @@ type Config struct {
 	Uploads     UploadsConfig     `json:"uploads"`
 	Submissions SubmissionsConfig `json:"submissions"`
 	Sweep       SweepConfig       `json:"sweep"`
+	Gateway     GatewayConfig     `json:"gateway"`
+	Bounds      BoundsConfig      `json:"bounds"`
+	Profiles    ProfilesConfig    `json:"profiles"`
 }
 
 // Merge overlays src's set fields onto the receiver, delegating each block
@@ -57,6 +62,9 @@ func (c *Config) Merge(src *Config) {
 	c.Uploads.Merge(&src.Uploads)
 	c.Submissions.Merge(&src.Submissions)
 	c.Sweep.Merge(&src.Sweep)
+	c.Gateway.Merge(&src.Gateway)
+	c.Bounds.Merge(&src.Bounds)
+	c.Profiles.Merge(src.Profiles)
 }
 
 // Finalize finalizes each block under the same prefix, the lifecycle block
@@ -71,7 +79,8 @@ func (c *Config) Merge(src *Config) {
 // variable names, which read as no override, so it disables every
 // environment override; tests use this hermetic form. Once every block is
 // final, it checks the sweep's content_age and input_age each exceed the
-// objects block's renew_age.
+// objects block's renew_age, and each profile's capability endpoints and
+// embeddings tokenizer are gateway aliases.
 func (c *Config) Finalize(envPrefix string) error {
 	if err := c.Config.Finalize(envPrefix); err != nil {
 		return err
@@ -109,6 +118,15 @@ func (c *Config) Finalize(envPrefix string) error {
 	if err := c.Sweep.Finalize(envPrefix); err != nil {
 		return fmt.Errorf("sweep: %w", err)
 	}
+	if err := c.Gateway.Finalize(envPrefix); err != nil {
+		return fmt.Errorf("gateway: %w", err)
+	}
+	if err := c.Bounds.Finalize(envPrefix); err != nil {
+		return fmt.Errorf("bounds: %w", err)
+	}
+	if err := c.Profiles.Finalize(envPrefix); err != nil {
+		return fmt.Errorf("profiles: %w", err)
+	}
 	for _, age := range []struct {
 		key   string
 		value libconfig.Duration
@@ -120,7 +138,7 @@ func (c *Config) Finalize(envPrefix string) error {
 			return fmt.Errorf("sweep: %s %s must exceed objects renew_age %s", age.key, age.value, c.Objects.RenewAge)
 		}
 	}
-	return nil
+	return c.checkAliases()
 }
 
 // Load reads the layered configuration files and finalizes the result under
@@ -129,4 +147,29 @@ func Load() (*Config, error) {
 	return libconfig.Load[Config](libconfig.Options{
 		EnvPrefix: envPrefix,
 	})
+}
+
+type aliasUse struct{ key, alias string }
+
+func (c *Config) checkAliases() error {
+	var errs []error
+	for _, p := range c.Profiles {
+		s := p.Decoded
+		uses := []aliasUse{{"embeddings: endpoint", s.Embeddings.Endpoint}, {"embeddings: tokenizer", s.Embeddings.Tokenizer}}
+		if s.Vision != nil {
+			uses = append(uses, aliasUse{"vision: endpoint", s.Vision.Endpoint})
+		}
+		if s.Transcription != nil {
+			uses = append(uses, aliasUse{"transcription: endpoint", s.Transcription.Endpoint})
+		}
+		if s.Extraction != nil {
+			uses = append(uses, aliasUse{"extraction: endpoint", s.Extraction.Endpoint})
+		}
+		for _, u := range uses {
+			if _, ok := c.Gateway.Aliases[u.alias]; !ok {
+				errs = append(errs, fmt.Errorf("profiles: %s: %s %q is not one of the gateway's aliases", p.VersionedName(), u.key, u.alias))
+			}
+		}
+	}
+	return errors.Join(errs...)
 }

@@ -90,6 +90,19 @@ func (j *journal) Append(ctx context.Context, subject string, expect uint64, e e
 	return j.Broker.Append(ctx, subject, expect, e)
 }
 
+type profiles map[string]docinfer.Profile
+
+func (p profiles) Profile(name string) (docinfer.Profile, bool) {
+	pr, ok := p[name]
+	return pr, ok
+}
+
+var served = profiles{
+	"standard@v1": {Extraction: &docinfer.Identity{Capability: docinfer.CapabilityExtraction, Model: "agent"}},
+	"standard@v2": {Extraction: &docinfer.Identity{Capability: docinfer.CapabilityExtraction, Model: "agent"}},
+	"plain@v1":    {},
+}
+
 type fixture struct {
 	service *submissions.Service
 	rec     *sqltest.Recorder
@@ -111,7 +124,7 @@ func newFixture(t *testing.T) *fixture {
 	root := jobs.New(j, jobs.Options{})
 	q := &recordingQueue{Queue: memory.NewQueue()}
 	return &fixture{
-		service: submissions.New(sqlate.Wrap(pool, sqltest.Dialect{}), input, root, q, limit, time.Hour, time.Hour),
+		service: submissions.New(sqlate.Wrap(pool, sqltest.Dialect{}), served, input, root, q, limit, time.Hour, time.Hour),
 		rec:     rec,
 		objects: objects,
 		journal: j,
@@ -162,7 +175,7 @@ func extract(prompt string) *docinfer.Extract {
 func request() client.Submit {
 	return client.Submit{
 		ID:        "retry-" + uuid.NewV7().String(),
-		Profile:   "standard@1",
+		Profile:   "standard@v1",
 		Name:      "invoice.json",
 		MediaType: "application/json",
 		Content:   []byte(`{"total":12.5}`),
@@ -273,6 +286,10 @@ func TestSubmit_Refusals(t *testing.T) {
 			third := strings.Repeat("x", submissions.ExtractionLimit/3)
 			r.Extract, r.Document, r.Timeline = extract(third), extract(third), extract(third)
 		}, submissions.ErrExtractionTooLarge},
+		{"a profile not served", func(r *client.Submit) { r.Profile = "standard@v9" }, submissions.ErrUnknownProfile},
+		{"an extract of a profile without extraction", func(r *client.Submit) {
+			r.Profile, r.Extract, r.Document = "plain@v1", nil, nil
+		}, submissions.ErrUnknownProfile},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
@@ -301,6 +318,20 @@ func TestSubmit_AcceptsContentAtTheLimitAndARecord(t *testing.T) {
 	}
 	if _, err := f.service.Submit(t.Context(), req); err != nil {
 		t.Fatalf("Submit of application/json content at the limit: %v", err)
+	}
+}
+
+func TestSubmit_AProfileWithoutExtractionQueuesARequestWithNoExtracts(t *testing.T) {
+	f := newFixture(t)
+	f.claims()
+	req := request()
+	req.Profile, req.Extract, req.Document, req.Timeline = "plain@v1", nil, nil, nil
+	j, err := f.service.Submit(t.Context(), req)
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	if j.Profile != "plain@v1" || j.State != client.StateQueued {
+		t.Errorf("job = %+v, want plain@v1 queued", j)
 	}
 }
 
@@ -337,7 +368,7 @@ func TestSubmit_DifferentRequestConflicts(t *testing.T) {
 		name string
 		edit func(*client.Submit)
 	}{
-		{"profile", func(r *client.Submit) { r.Profile = "standard@2" }},
+		{"profile", func(r *client.Submit) { r.Profile = "standard@v2" }},
 		{"name", func(r *client.Submit) { r.Name = "other.json" }},
 		{"media type", func(r *client.Submit) { r.MediaType = "text/plain" }},
 		{"content", func(r *client.Submit) { r.Content = []byte(`{"total":13}`) }},
@@ -504,7 +535,7 @@ func file(content string) upload.File {
 }
 
 func completeRequest(f upload.File) client.CompleteUpload {
-	return client.CompleteUpload{Upload: f.ID, Profile: "standard@1", Extract: extract("per source"), Timeline: extract("timeline")}
+	return client.CompleteUpload{Upload: f.ID, Profile: "standard@v1", Extract: extract("per source"), Timeline: extract("timeline")}
 }
 
 func queuedOf(f upload.File, req client.CompleteUpload) client.Queued {
@@ -689,7 +720,7 @@ func TestCompleteUpload_DifferentRequestConflicts(t *testing.T) {
 		name string
 		edit func(*client.CompleteUpload)
 	}{
-		{"profile", func(r *client.CompleteUpload) { r.Profile = "standard@2" }},
+		{"profile", func(r *client.CompleteUpload) { r.Profile = "standard@v2" }},
 		{"per-source extract", func(r *client.CompleteUpload) { r.Extract = nil }},
 		{"document extract", func(r *client.CompleteUpload) { r.Document = extract("another") }},
 		{"timeline extract", func(r *client.CompleteUpload) { r.Timeline = extract("another") }},
@@ -734,6 +765,10 @@ func TestCompleteUpload_Refusals(t *testing.T) {
 		{"no upload", func(r *client.CompleteUpload) { r.Upload = "" }, submissions.ErrInvalid},
 		{"an upload that is not a UUID", func(r *client.CompleteUpload) { r.Upload = "upload-1" }, submissions.ErrInvalid},
 		{"extracts past the cap", func(r *client.CompleteUpload) { r.Document = extract(big) }, submissions.ErrExtractionTooLarge},
+		{"a profile not served", func(r *client.CompleteUpload) { r.Profile = "standard@v9" }, submissions.ErrUnknownProfile},
+		{"an extract of a profile without extraction", func(r *client.CompleteUpload) {
+			r.Profile, r.Extract = "plain@v1", nil
+		}, submissions.ErrUnknownProfile},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
@@ -744,6 +779,9 @@ func TestCompleteUpload_Refusals(t *testing.T) {
 			}
 			if calls := f.rec.Calls(); len(calls) != 0 {
 				t.Errorf("database calls = %v, want none for a refusal", calls)
+			}
+			if f.journal.calls != 0 || len(f.queue.enqueued()) != 0 {
+				t.Errorf("appends %d, enqueues %d; want none for a refusal", f.journal.calls, len(f.queue.enqueued()))
 			}
 		})
 	}

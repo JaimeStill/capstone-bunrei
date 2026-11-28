@@ -6,7 +6,8 @@
 //   - infrastructure.go: defineInfrastructure, the lifecycle configuration
 //     and the services the application is composed on: the logger, the
 //     PostgreSQL pool, the object store, the content and input stores
-//     over it, and the JetStream job journal and work queue;
+//     over it, the JetStream job journal and work queue, the opener of
+//     docinfer's cache, and the pipelines of the processing profiles;
 //   - admin.go: defineAdmin, the administrative services, and their /admin
 //     mount;
 //   - domain.go: defineDomain, the domain services, and their /api mount;
@@ -83,9 +84,26 @@
 // stream, which holds the jobs on bunrei.work and their dead letters on
 // bunrei.work.dead. Each provisions its stream on file storage at Start,
 // with the block's max age, and joins the readiness probe. The submissions
-// node enqueues on the work queue; no worker runs on it yet. An auth client
-// joins as the service grows, its own node, with any order it needs
-// declared on its Define line. A service whose value implements
+// node enqueues on the work queue; no worker runs on it yet.
+//
+// The pipelines node is the root-level pipelines package's Set: each
+// processing profile's docinfer pipeline, looked up by its versioned name.
+// It builds one go-ai client per capability of each profile, plus the
+// tokenizer, against the gateway block's alias for that capability's
+// endpoint, in Chat Completions. Each client carries the block's retry
+// policy, the token as its bearer token, and a transport whose response
+// header timeout is the block's. A profile's transcription client carries
+// its transcription mode; its embeddings and tokenizer clients carry its
+// input types. Every pipeline shares one docinfer.Bounds, from the bounds
+// block, and the inference cache node's docinfer cache over the sql. Start
+// opens the cache, resolves every profile's served models, and builds each
+// pipeline, so a profile that can't resolve fails the startup, naming the
+// profile and the capability; the node joins no readiness check. The
+// profiles node Uses it, so it sits in a layer below the server, and no
+// request is taken before every pipeline is built.
+//
+// An auth client joins as the service grows, its own node, with any order
+// it needs declared on its Define line. A service whose value implements
 // lifecycle.Subsystem takes part in startup and shutdown through its own
 // methods, and its constructor opens nothing: connectivity belongs to its
 // Start, so a failed Build leaks no connections.
@@ -118,6 +136,9 @@
 // itself after the work queue and the schema too, so the domain layer
 // starts after all of its infrastructure and after the migrations; every
 // domain node orders itself after the schema. The submissions node Uses it.
+// The profiles node is domain/profiles's Service, ListProfiles and the
+// lookup of one profile, over the pipelines; it mounts /api/profiles, and
+// the submissions node Uses it to refuse a profile Bunrei doesn't serve.
 // The uploads node is domain/uploads's Service, go-web-sdk's upload.Store
 // over the sql and the storage, its chunks under the objects block's upload
 // prefix; it mounts /api/uploads, go-web-sdk's upload handler, with the
@@ -125,9 +146,9 @@
 // block's lifetime, each completed upload handed to the submissions node's
 // Complete, and the sweeper Uses it for its reclaimer. The submissions node
 // is domain/submissions's Service, Submit, Complete, and CompleteUpload,
-// over the sql, the input, the job root, and the work queue, handed the
-// submissions block's small-document limit and retention and the uploads
-// block's lifetime; it mounts /api/jobs, Submit, and
+// over the sql, the profiles, the input, the job root, and the work queue,
+// handed the submissions block's small-document limit and retention and the
+// uploads block's lifetime; it mounts /api/jobs, Submit, and
 // /api/uploads/{id}/complete, CompleteUpload, and the sweeper Uses it for
 // its two reclaimers. The jobs node mounts /api/jobs/{id}, GetJob, and
 // /api/jobs/{id}/cancel, CancelJob. The outputs node is domain/outputs's

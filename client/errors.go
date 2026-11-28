@@ -42,6 +42,9 @@ const (
 	// ProblemUploadNotFound is a 404: a CompleteUpload of an upload with no completed record,
 	// never completed or completed longer than the upload lifetime ago.
 	ProblemUploadNotFound = ProblemPrefix + "upload-not-found"
+	// ProblemUnknownProfile is a 422: a Submit or CompleteUpload naming a profile Bunrei doesn't
+	// serve, or asking an extract of a profile that has no extraction model.
+	ProblemUnknownProfile = ProblemPrefix + "unknown-profile"
 )
 
 // Problem is a refusal as the [Client] returns it: the RFC 9457 problem Bunrei answered with.
@@ -88,6 +91,7 @@ var (
 	ErrJobEnded           = &Problem{Type: ProblemJobEnded, Status: http.StatusConflict}
 	ErrOutputNotFound     = &Problem{Type: ProblemOutputNotFound, Status: http.StatusNotFound}
 	ErrUploadNotFound     = &Problem{Type: ProblemUploadNotFound, Status: http.StatusNotFound}
+	ErrUnknownProfile     = &Problem{Type: ProblemUnknownProfile, Status: http.StatusUnprocessableEntity}
 )
 
 const (

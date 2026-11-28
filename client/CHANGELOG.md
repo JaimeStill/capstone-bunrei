@@ -8,6 +8,18 @@ sub-module only; the service at the repository root is not released as a module.
 
 ## [Unreleased]
 
+## [v0.2.0] - 2026-11-28
+
+### Added
+
+- `ProblemUnknownProfile`, `urn:standards-lab:bunrei:problem:unknown-profile`, a 422 refusing a
+  `Submit` or `CompleteUpload` that names a profile Bunrei doesn't serve or asks an extract of a
+  profile without extraction, and its sentinel `ErrUnknownProfile`.
+
+### Changed
+
+- The module requires docinfer v0.7.0.
+
 ## [v0.1.0] - 2026-11-28
 
 ### Added
@@ -31,5 +43,6 @@ sub-module only; the service at the repository root is not released as a module.
 - Requires `github.com/standards-lab/docinfer` v0.6.0, `github.com/standards-lab/docproc`
   v0.10.0, and `github.com/standards-lab/go-web-sdk` v0.20.0.
 
-[Unreleased]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.1.0...HEAD
+[Unreleased]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.2.0...HEAD
+[v0.2.0]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.1.0...client/v0.2.0
 [v0.1.0]: https://github.com/JaimeStill/capstone-bunrei/releases/tag/client/v0.1.0

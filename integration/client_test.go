@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/JaimeStill/capstone-bunrei/client"
 	"github.com/JaimeStill/capstone-bunrei/integration"
+	"github.com/JaimeStill/capstone-bunrei/internal/config/configtest"
 )
 
 func protocol(t *testing.T, s *integration.Service, transport http.RoundTripper) *client.Client {
@@ -142,7 +144,9 @@ func TestClient_GetOutputStreamsStoredContent(t *testing.T) {
 }
 
 func TestClient_UploadResumedThenCompleteUpload(t *testing.T) {
-	s := integration.Start(t, integration.Options{})
+	s := integration.Start(t, integration.Options{Env: []string{
+		servedProfiles(t, configtest.Profile("standard", 1), configtest.Profile("standard", 2)),
+	}})
 	ctx := context.Background()
 
 	const chunk = 16 << 10
@@ -161,7 +165,7 @@ func TestClient_UploadResumedThenCompleteUpload(t *testing.T) {
 
 	req := client.CompleteUpload{
 		Upload:  id,
-		Profile: "standard@1",
+		Profile: "standard@v1",
 		Extract: &docinfer.Extract{Name: "invoice", Prompt: "The total.", Schema: []byte(`{"type":"object"}`)},
 	}
 	j, err := c.CompleteUpload(ctx, req)
@@ -192,7 +196,7 @@ func TestClient_UploadResumedThenCompleteUpload(t *testing.T) {
 	_, err = c.CompleteUpload(ctx, extracting)
 	wantProblem(t, "a CompleteUpload whose three extracts pass 256 KiB together", err, client.ErrExtractionTooLarge)
 
-	req.Profile = "standard@2"
+	req.Profile = "standard@v2"
 	_, err = c.CompleteUpload(ctx, req)
 	wantProblem(t, "a repeat with another profile", err, client.ErrSubmitConflict)
 	req.Upload = uuid.NewV4().String()
@@ -238,14 +242,112 @@ func TestClient_ConcurrentSubmitsOfOneIDYieldOneJob(t *testing.T) {
 	}
 }
 
-func TestClient_ListProfilesIsNotServedYet(t *testing.T) {
-	s := integration.Start(t, integration.Options{})
+func TestClient_ListProfilesInConfigurationOrder(t *testing.T) {
+	s := integration.Start(t, integration.Options{Env: []string{
+		servedProfiles(t, configtest.Profile("standard", 2), withoutExtraction(t, configtest.Profile("plain", 1)), configtest.Profile("standard", 1)),
+	}})
 	c := protocol(t, s, http.DefaultTransport)
 
-	_, err := c.ListProfiles(context.Background())
-	p, ok := errors.AsType[*client.Problem](err)
-	if !ok || p.Status != http.StatusNotFound {
-		t.Errorf("ListProfiles = %v, want a 404 problem until jobs serves GET /api/profiles", err)
+	got, err := c.ListProfiles(context.Background())
+	if err != nil {
+		t.Fatalf("ListProfiles: %v", err)
+	}
+	var names []string
+	for _, p := range got {
+		names = append(names, p.Name)
+	}
+	if want := []string{"standard@v2", "plain@v1", "standard@v1"}; !slices.Equal(names, want) {
+		t.Fatalf("ListProfiles names = %v, want %v, in configuration order", names, want)
+	}
+	for _, p := range got {
+		r := p.Resolved
+		if r.Vision == nil || r.Vision.Model != "nvidia/Gemma-4-26B-A4B-NVFP4" {
+			t.Errorf("%s vision = %+v, want the listing's served model", p.Name, r.Vision)
+		}
+		if r.Transcription == nil || r.Transcription.Model != "google/gemma-4-E4B-it" {
+			t.Errorf("%s transcription = %+v, want the listing's served model", p.Name, r.Transcription)
+		}
+		if r.Embeddings.Model != "intfloat/multilingual-e5-large" || r.Dimensions != 1024 {
+			t.Errorf("%s embeddings = %+v at %d dimensions, want the listing's served model at 1024", p.Name, r.Embeddings, r.Dimensions)
+		}
+		switch {
+		case p.Name == "plain@v1" && r.Extraction != nil:
+			t.Errorf("plain@v1 extraction = %+v, want none", r.Extraction)
+		case p.Name != "plain@v1" && (r.Extraction == nil || r.Extraction.Model != "openai/gpt-oss-120b"):
+			t.Errorf("%s extraction = %+v, want the listing's served model", p.Name, r.Extraction)
+		}
+	}
+
+	if code := s.Stop(t); code != 0 {
+		t.Fatalf("exit = %d, want 0:\n%s", code, s.Output())
+	}
+}
+
+func TestClient_AProfileBunreiDoesNotServeQueuesNothing(t *testing.T) {
+	objects := composedStorage(t)
+	s := integration.Start(t, integration.Options{Env: []string{
+		servedProfiles(t, configtest.Profile("standard", 1), withoutExtraction(t, configtest.Profile("plain", 1))),
+	}})
+	db := integration.Database(t)
+	js := jetStream(t)
+	c := protocol(t, s, http.DefaultTransport)
+	ctx := context.Background()
+	journal, work := lastSequence(t, js, "BUNREI_JOBS"), lastSequence(t, js, "BUNREI_WORK")
+
+	refusals := []struct {
+		name    string
+		profile string
+	}{
+		{"a profile not served", "standard@v9"},
+		{"an extract of a profile without extraction", "plain@v1"},
+	}
+	for _, tc := range refusals {
+		req := submitRequest()
+		req.Profile = tc.profile
+		req.Content = []byte("a document " + req.ID)
+		_, err := c.Submit(ctx, req)
+		wantProblem(t, "Submit of "+tc.name, err, client.ErrUnknownProfile)
+		if got := uploadRows(t, db, "submission", "id", req.ID); got != 0 {
+			t.Errorf("Submit of %s left %d submission records, want none", tc.name, got)
+		}
+		raw := sha256.Sum256(req.Content)
+		sum := hex.EncodeToString(raw[:])
+		if _, err := objects.Stat(ctx, "input/"+sum[:2]+"/"+sum); err == nil {
+			t.Errorf("Submit of %s staged its input, want nothing staged", tc.name)
+		}
+	}
+
+	file := []byte("an uploaded document " + uuid.NewV7().String())
+	id, err := c.Upload(ctx, "scan.pdf", "application/pdf", bytes.NewReader(file), client.UploadOptions{})
+	if err != nil {
+		t.Fatalf("Upload: %v", err)
+	}
+	for _, tc := range refusals {
+		req := client.CompleteUpload{
+			Upload:  id,
+			Profile: tc.profile,
+			Extract: &docinfer.Extract{Name: "invoice", Prompt: "The total.", Schema: []byte(`{"type":"object"}`)},
+		}
+		_, err := c.CompleteUpload(ctx, req)
+		wantProblem(t, "CompleteUpload of "+tc.name, err, client.ErrUnknownProfile)
+	}
+	var assigned int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM completed_upload WHERE id = $1 AND job_id IS NOT NULL", id).Scan(&assigned); err != nil {
+		t.Fatalf("count the upload's assigned jobs: %v", err)
+	}
+	if assigned != 0 {
+		t.Errorf("the refused CompleteUploads assigned the upload a job, want none")
+	}
+	if got := lastSequence(t, js, "BUNREI_JOBS"); got != journal {
+		t.Errorf("BUNREI_JOBS last sequence = %d after the refusals, want %d: no queued event", got, journal)
+	}
+	if got := lastSequence(t, js, "BUNREI_WORK"); got != work {
+		t.Errorf("BUNREI_WORK last sequence = %d after the refusals, want %d: no work enqueued", got, work)
+	}
+
+	j, err := c.CompleteUpload(ctx, client.CompleteUpload{Upload: id, Profile: "plain@v1"})
+	if err != nil || j.State != client.StateQueued || j.Profile != "plain@v1" {
+		t.Errorf("CompleteUpload on plain@v1 without extracts = %+v, %v; want the job queued", j, err)
 	}
 
 	if code := s.Stop(t); code != 0 {

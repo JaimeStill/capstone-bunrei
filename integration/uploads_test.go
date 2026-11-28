@@ -329,7 +329,7 @@ func TestUploads_AFileSentInChunksAndResumedQueuesAJob(t *testing.T) {
 	}
 
 	req := client.CompleteUpload{
-		Profile: "standard@1",
+		Profile: "standard@v1",
 		Extract: &docinfer.Extract{Name: "invoice", Prompt: "The total.", Schema: []byte(`{"type":"object"}`)},
 	}
 	api := s.Client()

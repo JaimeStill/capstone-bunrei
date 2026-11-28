@@ -1,5 +1,7 @@
 secrets*.json
 !secrets.example.json
+fnox.local.toml
+.fnox.local.toml
 
 bin/
 *.test

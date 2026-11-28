@@ -33,21 +33,22 @@ Each task wraps a plain command, so the repository works without mise:
 
 | Task | Command | What it does |
 |------|---------|--------------|
-| `mise run check` | build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `lint-context`, `lint-references` | The one read-only check, as CI runs it; the lints run at the project root and, when the project is nested in a git repository, at its top level |
+| `mise run check` | build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `lint-context`, `lint-references`, `lint-secrets` | The one read-only check, as CI runs it; the context and reference lints run at the project root and, when the project is nested in a git repository, at its top level |
 | `mise run currency` | `bash scripts/currency.sh` | Report requirements, Go version, tools, and action pins behind their latest |
 | `mise run upgrade` | `go mod edit -go=<current minor> -toolchain=none`, `go get <direct>@latest`, `go mod tidy`, `mise upgrade --bump --local` | Upgrade the go directive, requirements, and tools, rewriting `go.mod` and `mise.toml` |
 | `mise run build` | `go build ./...` | Build the module |
-| `mise run vet` | `go vet -tags integration ./...` | Compile-check and vet, the integration suite included |
-| `mise run serve` | `go run ./cmd/server` | Run the service locally |
+| `mise run vet` | `go vet -tags integration,live ./...` | Compile-check and vet, the integration and live suites included |
+| `mise run serve` | `go run ./cmd/server` | Run the service locally, with the gateway key ([Secrets](#secrets)) |
 | `mise run test` | `go test -race ./...` | Run the unit tier |
 | `mise run integration` | `docker compose up -d --wait --build`, then `go test -race -count=1 -tags integration ./integration/` | Run the integration tier against the built service on the isolated compose stack, then tear the stack down |
+| `mise run test:live` | `go test -race -count=1 -v -tags live -run '^TestLive' ./integration/` | Run the live tier against the real model gateway, with the gateway key ([Secrets](#secrets)) |
 | `mise run fmt` | `gofmt -w .` | Format the source |
 | `mise run tidy` | `go mod tidy` | Reconcile module requirements |
-| `mise run lint` | `golangci-lint run --build-tags integration ./...` | Lint, the integration suite included |
+| `mise run lint` | `golangci-lint run --build-tags integration,live ./...` | Lint, the integration and live suites included |
 
 ## Testing
 
-Two tiers. The unit tier is hermetic and runs on every pull request: `go test -race ./...`,
+Bunrei has three test tiers. The unit tier is hermetic and runs on every pull request: `go test -race ./...`,
 touching no service, network, or disk. The integration tier is the `integration` package: an
 untagged harness that builds `cmd/server` once, runs it as a subprocess configured by `BUNREI_*`
 variables on a port it reserved, and drives it through its HTTP surface, over the toolkit the
@@ -57,6 +58,11 @@ test opens its own PostgreSQL pool or NATS connection to read beneath the API. U
 `integration` build tag, the suite asserts the service's behavior through its API. It runs on
 merge to main and on demand, below the per-PR rate by design; a release is cut only from a main
 whose run has passed.
+
+The live tier, under the `live` build tag in the same package, resolves the base configuration's
+starting profile against the real model gateway and embeds one text under the gateway key. It
+skips without `AI_GATEWAY_TOKEN`, and no CI job runs it; `mise run test:live` runs it with the
+key ([Secrets](docs/secrets.md)).
 
 Tests are black-box: golangci-lint's `testpackage` keeps every test in its package's `_test`
 package, driving the exported API. `export_test.go` is the one white-box file allowed, and only
@@ -104,31 +110,28 @@ Configuration layers in a fixed precedence, later sources winning:
    - `BUNREI_SWEEP_INTERVAL`, `BUNREI_SWEEP_BATCH`, and `BUNREI_SWEEP_<KEY>_AGE` for `outbox`,
      `inbox`, `index`, `content`, and `input`
    - `BUNREI_READS_DEFAULT_SIZE`, `BUNREI_READS_MAX_SIZE`
+   - `BUNREI_GATEWAY_*`, `BUNREI_BOUNDS_*`, `BUNREI_PROFILES` ([Service configuration](docs/configuration.md))
    - `BUNREI_SHUTDOWN_TIMEOUT`
 
-Bunrei owns four blocks besides `reads`. `objects` sets the bucket prefixes that docproc's
-content (`content/`), each job's staged input (`input/`), and the resumable uploads' chunks
-(`upload/`) are kept under, and the renew age (7 days) past which a put of an object already
-present writes it again. `submissions` sets the small-document limit (`document_limit`, 4 MiB),
-past which a document goes through an upload instead of Submit, and how long a Submit's
-idempotency record is kept (`retention`, 30 days). `uploads` sets how long an upload, and then
-its completed record, lasts (`lifetime`, 24 hours), and the most bytes one append carries
-(`chunk_size`, 4 MiB); the sweeper reclaims `upload/` at twice the lifetime. `sweep` sets how often
-the sweeper runs each reclaimer, the budget of one pass, and the age past which each reclaimer
-deletes: published outbox rows and handled inbox rows at 7 days, docproc's index entries at 30,
-objects under `content/` at 67, and objects under `input/` at 30. Startup refuses a content or
-input age at or below the renew age, since an object still in use is rewritten only once it is
-older than that.
+Bunrei owns seven blocks besides `reads`: `objects`, `submissions`, `uploads`, and `sweep` for
+its objects and records, and `gateway`, `bounds`, and `profiles` for processing.
+[Service configuration](docs/configuration.md) describes each. The gateway's token is read only
+from `AI_GATEWAY_TOKEN` ([Secrets](#secrets)).
 
 Every file is optional — a deployment can run on the base file and environment variables alone,
 or on environment variables only. Each file present decodes strictly: a key the `Config` types do
 not declare fails the load.
 
+## Secrets
+
+[Secrets](docs/secrets.md) covers the age-encrypted [`fnox.toml`](fnox.toml), whose gateway key
+`serve` passes to the service as `AI_GATEWAY_TOKEN`, and how to get a key of your own.
+
 ## The client module
 
-Bunrei serves its Commands, its Queries except ListProfiles (planned), and its resumable upload
-under `/api`. The nested `client` module, `github.com/JaimeStill/capstone-bunrei/client`, is that
-protocol in Go; its [package documentation](client/doc.go) lists every method and its route.
+Bunrei serves its Commands, its Queries, and its resumable upload under `/api`. The nested
+`client` module, `github.com/JaimeStill/capstone-bunrei/client`, is that protocol in Go; its
+[package documentation](client/doc.go) lists every method and its route.
 
 The module is released by tag, `client/v0.1.0` and on, with its own
 [changelog](client/CHANGELOG.md). A caller such as Mikoshi imports the published version:
@@ -144,7 +147,7 @@ if err != nil {
 }
 job, err := c.Submit(ctx, client.Submit{
 	ID:        id,
-	Profile:   "standard@1",
+	Profile:   "standard@v1",
 	Name:      "report.pdf",
 	MediaType: "application/pdf",
 	Content:   content,
@@ -154,7 +157,7 @@ if errors.Is(err, client.ErrContentTooLarge) {
 	if uerr != nil {
 		return uerr
 	}
-	job, err = c.CompleteUpload(ctx, client.CompleteUpload{Upload: upload, Profile: "standard@1"})
+	job, err = c.CompleteUpload(ctx, client.CompleteUpload{Upload: upload, Profile: "standard@v1"})
 }
 ```
 

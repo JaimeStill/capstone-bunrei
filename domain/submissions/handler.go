@@ -28,12 +28,13 @@ type handler struct {
 // a problem whose type is one of client's Problem constants: a body that is not the JSON,
 // [ErrInvalid], [client.ProblemInvalidRequest]; a body past its bound or ErrContentTooLarge,
 // [client.ProblemContentTooLarge]; ErrExtractionTooLarge, [client.ProblemExtractionTooLarge];
-// and ErrConflict, [client.ProblemSubmitConflict].
+// ErrUnknownProfile, [client.ProblemUnknownProfile]; and ErrConflict,
+// [client.ProblemSubmitConflict].
 func Routes(service *Service, transfer func(limit int64) web.Transfer, logger *slog.Logger) *web.Group {
 	bound := int64(base64.StdEncoding.EncodedLen(int(service.Limit()))) + ExtractionLimit + bodySlack
 	h := &handler{service: service, transfer: transfer(bound)}
 	ew := web.NewErrorWriter(logger, status)
-	ew.Detail(http.StatusConflict)
+	ew.Detail(http.StatusUnprocessableEntity, http.StatusConflict)
 	g := web.NewGroup("/jobs")
 	g.SetErrorWriter(ew)
 	g.HandleErr("POST", "", h.submit)
@@ -48,12 +49,13 @@ func Routes(service *Service, transfer func(limit int64) web.Transfer, logger *s
 // writer sends. A refusal is a problem whose type is one of client's Problem constants: a body
 // that is not the JSON, an upload member other than {id}, or [ErrInvalid],
 // [client.ProblemInvalidRequest]; a body past its bound, [client.ProblemContentTooLarge];
-// ErrExtractionTooLarge, [client.ProblemExtractionTooLarge]; ErrUploadNotFound,
-// [client.ProblemUploadNotFound]; and ErrConflict, [client.ProblemSubmitConflict].
+// ErrExtractionTooLarge, [client.ProblemExtractionTooLarge]; ErrUnknownProfile,
+// [client.ProblemUnknownProfile]; ErrUploadNotFound, [client.ProblemUploadNotFound]; and
+// ErrConflict, [client.ProblemSubmitConflict].
 func UploadRoutes(service *Service, transfer func(limit int64) web.Transfer, logger *slog.Logger) *web.Group {
 	h := &handler{service: service, transfer: transfer(ExtractionLimit + bodySlack)}
 	ew := web.NewErrorWriter(logger, status)
-	ew.Detail(http.StatusNotFound, http.StatusConflict)
+	ew.Detail(http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusConflict)
 	g := web.NewGroup("/uploads")
 	g.SetErrorWriter(ew)
 	g.HandleErr("POST", "/{id}/complete", h.completeUpload)
@@ -117,6 +119,7 @@ func status(err error) (web.Problem, bool) {
 		{ErrInvalid, client.ProblemInvalidRequest, http.StatusBadRequest},
 		{ErrContentTooLarge, client.ProblemContentTooLarge, http.StatusRequestEntityTooLarge},
 		{ErrExtractionTooLarge, client.ProblemExtractionTooLarge, http.StatusRequestEntityTooLarge},
+		{ErrUnknownProfile, client.ProblemUnknownProfile, http.StatusUnprocessableEntity},
 		{ErrConflict, client.ProblemSubmitConflict, http.StatusConflict},
 		{ErrUploadNotFound, client.ProblemUploadNotFound, http.StatusNotFound},
 	} {

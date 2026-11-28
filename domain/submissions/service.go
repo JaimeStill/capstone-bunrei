@@ -14,6 +14,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/standards-lab/docinfer"
 	docstorage "github.com/standards-lab/docproc/storage"
 	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-messaging"
@@ -32,11 +33,19 @@ const maxID = 255
 
 var errQueued = errors.New("the job is already queued")
 
+// Profiles is the lookup of the processing profiles Bunrei serves.
+type Profiles interface {
+	// Profile returns the resolved docinfer Profile of the profile name names, a versioned
+	// profile name, and whether Bunrei serves it.
+	Profile(name string) (docinfer.Profile, bool)
+}
+
 // Service is Submit and the upload's two steps, Complete and CompleteUpload: it stages a
 // document under its SHA-256, appends the job's queued event, and puts the job on the work
 // queue, idempotently per the caller's ID or per the upload.
 type Service struct {
 	store     *store
+	profiles  Profiles
 	input     *docstorage.Content
 	jobs      *jobs.Service
 	queue     messaging.Queue
@@ -46,16 +55,19 @@ type Service struct {
 }
 
 // New constructs the service over db, the session the submission and completed_upload tables
-// are migrated in; input, the store a job's input is staged in by its SHA-256; root, the job
-// root the queued event is appended through; and queue, the work queue. limit is the
-// small-document limit in bytes, retention how long a submission record holds its ID, and
-// lifetime how long a completed upload's record stays from its completion. Construction
-// compiles the statements and performs no I/O. A nil dependency, or a limit, retention, or
-// lifetime that is not positive, is a wiring defect and panics.
-func New(db *sqlate.DB, input *docstorage.Content, root *jobs.Service, queue messaging.Queue, limit int64, retention, lifetime time.Duration) *Service {
+// are migrated in; profiles, the lookup of the profiles a request may name; input, the store a
+// job's input is staged in by its SHA-256; root, the job root the queued event is appended
+// through; and queue, the work queue. limit is the small-document limit in bytes, retention how
+// long a submission record holds its ID, and lifetime how long a completed upload's record stays
+// from its completion. Construction compiles the statements and performs no I/O. A nil
+// dependency, or a limit, retention, or lifetime that is not positive, is a wiring defect and
+// panics.
+func New(db *sqlate.DB, profiles Profiles, input *docstorage.Content, root *jobs.Service, queue messaging.Queue, limit int64, retention, lifetime time.Duration) *Service {
 	switch {
 	case db == nil:
 		panic("submissions: nil db")
+	case profiles == nil:
+		panic("submissions: nil profiles")
 	case input == nil:
 		panic("submissions: nil input")
 	case root == nil:
@@ -69,7 +81,7 @@ func New(db *sqlate.DB, input *docstorage.Content, root *jobs.Service, queue mes
 	case lifetime <= 0:
 		panic(fmt.Sprintf("submissions: lifetime must be positive, got %s", lifetime))
 	}
-	return &Service{store: newStore(db), input: input, jobs: root, queue: queue, limit: limit, retention: retention, lifetime: lifetime}
+	return &Service{store: newStore(db), profiles: profiles, input: input, jobs: root, queue: queue, limit: limit, retention: retention, lifetime: lifetime}
 }
 
 // Limit returns the small-document limit, the most bytes a submitted document may decode to.
@@ -77,8 +89,10 @@ func (s *Service) Limit() int64 { return s.limit }
 
 // Submit queues req's document as a job and returns the job. It refuses a request missing its ID
 // or profile, with an ID past 255 bytes, or whose media type is not type/subtype with
-// ErrInvalid; a document past the small-document limit with ErrContentTooLarge; and extracts
-// that marshal past [ExtractionLimit] together with ErrExtractionTooLarge.
+// ErrInvalid; a document past the small-document limit with ErrContentTooLarge; extracts that
+// marshal past [ExtractionLimit] together with ErrExtractionTooLarge; and a profile the lookup
+// doesn't serve, or an extract of a profile without extraction, with ErrUnknownProfile. Each
+// refusal comes before the ID is recorded, so a refused Submit stages and appends nothing.
 //
 // The first Submit under an ID records the ID with a new UUIDv7 job and a digest of the request:
 // its profile, name, media type, content's SHA-256, and extracts. It then stages the content
@@ -128,8 +142,9 @@ func (s *Service) Complete(ctx context.Context, f upload.File, content io.Reader
 // CompleteUpload queues the completed upload req names as a job, with req's profile and
 // extracts, and returns the job. It refuses a request missing its profile, or whose upload is
 // not a UUID, with ErrInvalid; extracts that marshal past [ExtractionLimit] together with
-// ErrExtractionTooLarge; and an upload with no unexpired completed record with
-// ErrUploadNotFound.
+// ErrExtractionTooLarge; a profile the lookup doesn't serve, or an extract of a profile without
+// extraction, with ErrUnknownProfile, before it reads the upload's record; and an upload with no
+// unexpired completed record with ErrUploadNotFound.
 //
 // The job's queued event has Submit's shape, its input the completed upload's staged file. The
 // first CompleteUpload of an upload records a new UUIDv7 job and a digest of the request on the
@@ -144,7 +159,7 @@ func (s *Service) CompleteUpload(ctx context.Context, req client.CompleteUpload)
 		return client.Job{}, fmt.Errorf("%w: upload %q is not a UUID", ErrInvalid, req.Upload)
 	}
 	x := extracts{req.Extract, req.Document, req.Timeline}
-	if err := options(req.Profile, x); err != nil {
+	if err := s.options(req.Profile, x); err != nil {
 		return client.Job{}, err
 	}
 	key := id.String()
@@ -191,7 +206,7 @@ func (s *Service) check(req client.Submit) (client.Queued, error) {
 	if n := int64(len(req.Content)); n > s.limit {
 		return client.Queued{}, fmt.Errorf("%w: %d bytes, past %d", ErrContentTooLarge, n, s.limit)
 	}
-	if err := options(req.Profile, extracts{req.Extract, req.Document, req.Timeline}); err != nil {
+	if err := s.options(req.Profile, extracts{req.Extract, req.Document, req.Timeline}); err != nil {
 		return client.Queued{}, err
 	}
 	sum := sha256.Sum256(req.Content)
@@ -207,7 +222,7 @@ func (s *Service) check(req client.Submit) (client.Queued, error) {
 	}, nil
 }
 
-func options(profile string, x extracts) error {
+func (s *Service) options(profile string, x extracts) error {
 	if profile == "" {
 		return fmt.Errorf("%w: the profile is required", ErrInvalid)
 	}
@@ -217,6 +232,13 @@ func options(profile string, x extracts) error {
 	}
 	if len(b) > ExtractionLimit {
 		return fmt.Errorf("%w: %d bytes, past %d", ErrExtractionTooLarge, len(b), ExtractionLimit)
+	}
+	p, ok := s.profiles.Profile(profile)
+	if !ok {
+		return fmt.Errorf("%w: %q is not served", ErrUnknownProfile, profile)
+	}
+	if p.Extraction == nil && (x.Extract != nil || x.Document != nil || x.Timeline != nil) {
+		return fmt.Errorf("%w: %q has no extraction model for the extracts", ErrUnknownProfile, profile)
 	}
 	return nil
 }

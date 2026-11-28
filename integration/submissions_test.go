@@ -108,7 +108,7 @@ func workMessages(t *testing.T, js jetstream.JetStream, job string) []event.Even
 func submitRequest() client.Submit {
 	return client.Submit{
 		ID:        "submit-" + uuid.NewV7().String(),
-		Profile:   "standard@1",
+		Profile:   "standard@v1",
 		Name:      "invoice.json",
 		MediaType: "application/json",
 		Content:   []byte(`{"invoice":"INV-7","total":12.5}`),
@@ -224,6 +224,7 @@ func TestSweep_ReclaimsAnExpiredSubmission(t *testing.T) {
 	start(t, "job journal", sys.Get(n.JobJournal))
 	start(t, "work queue", sys.Get(n.WorkQueue))
 	start(t, "schema", sys.Get(n.Schema))
+	start(t, "pipelines", sys.Get(n.Pipelines))
 
 	ctx := context.Background()
 	submit := sys.Get(n.Submissions)

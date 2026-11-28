@@ -194,6 +194,29 @@ func TestGraph_SchemaBetweenTheDatabaseAndTheServer(t *testing.T) {
 	}
 }
 
+func TestGraph_PipelinesBetweenTheSQLAndTheServer(t *testing.T) {
+	a := app.New(configtest.Config(t), io.Discard)
+	sys := buildAsRun(t, a)
+	n := a.Nodes()
+
+	for _, r := range []graph.Ref{n.SQL, n.Pipelines, n.Server} {
+		if !sys.Has(r) {
+			t.Fatalf("%s is not in the System\nlayers:\n%s", r.Name(), sys)
+		}
+	}
+	for _, pair := range [][2]graph.Ref{{n.SQL, n.Pipelines}, {n.Pipelines, n.Server}} {
+		if l, u := sys.LayerOf(pair[0]), sys.LayerOf(pair[1]); l >= u {
+			t.Errorf("%s in layer %d, %s in layer %d; want %s below", pair[0].Name(), l, pair[1].Name(), u, pair[0].Name())
+		}
+	}
+	if names := sys.Get(n.Pipelines).Names(); len(names) != 0 {
+		t.Errorf("Names before the start = %v, want none: the pipelines are built at Start", names)
+	}
+	if t.Failed() {
+		t.Logf("layers:\n%s", sys)
+	}
+}
+
 func TestGraph_StreamsBelowTheJobRoot(t *testing.T) {
 	a := app.New(configtest.Config(t), io.Discard)
 	sys := buildAsRun(t, a)

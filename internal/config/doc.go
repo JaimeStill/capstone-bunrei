@@ -5,13 +5,15 @@
 //     connection block, whose container is required, and go-messaging's NATS
 //     broker and work-queue blocks, nats and nats_queue, each owning its
 //     stream and requiring its stream name and subjects), the service-owned
-//     object layout, read policy, upload policy, submission policy, and
-//     sweep policy, and the shutdown timeout.
+//     object layout, read policy, upload policy, submission policy, sweep
+//     policy, model gateway, replica bounds, and processing profiles, and
+//     the shutdown timeout.
 //     The timeout comes from go-core's lifecycle.Config, embedded by value
 //     and untagged, so shutdown_timeout is a top-level key, and Config.Config
 //     is the block the composition root hands the lifecycle Coordinator. Its
 //     Merge and Finalize delegate to each block's own, and its Finalize
-//     checks the sweep's object ages against the objects block's renew age.
+//     checks the sweep's object ages against the objects block's renew age
+//     and each profile's endpoints against the gateway's aliases.
 //   - [ObjectsConfig] is the service-owned object layout, with its own Merge
 //     and Finalize: the content, input, and upload prefixes in the storage
 //     container and the content and input stores' shared renew age.
@@ -36,6 +38,19 @@
 //     each reclaimer, the outbox, the inbox, docproc's index, and the
 //     content and input prefixes. [SweepEnv] records the
 //     environment-variable names its Finalize read.
+//   - [GatewayConfig] is how the service reaches the model gateway, with
+//     its own Merge and Finalize: each alias's base URL, the transport's
+//     response header timeout, the retry policy as [GatewayRetry], and the
+//     consumer key, read from AI_GATEWAY_TOKEN. [GatewayEnv] records the
+//     environment-variable names its Finalize read.
+//   - [BoundsConfig] is the replica's bounds, the model requests of each
+//     capability in flight at once, with its own Merge and Finalize.
+//     [BoundsEnv] records the environment-variable names its Finalize read.
+//   - [ProfilesConfig] is the processing profiles, each a [ProfileConfig]:
+//     a name and version, which make its versioned name, its clients'
+//     transcription mode and input types, and its settings, which its
+//     Finalize decodes and validates with docinfer's profile package. Root
+//     Finalize checks that each endpoint a profile names is a gateway alias.
 //   - [Load] reads the layered files, decoding each strictly, and finalizes
 //     the result under the service's env prefix.
 //

@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"database/sql"
+	"encoding/json/jsontext"
 	"io"
 	"net"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-core/process/processtest"
 	"github.com/standards-lab/go-database"
 	"github.com/standards-lab/go-database/postgres"
@@ -28,6 +30,46 @@ const (
 	defaultStorageKey       = "secret"
 	defaultNATSURL          = "nats://127.0.0.1:4227"
 )
+
+// Token is the consumer key the harness gives every service process as
+// AI_GATEWAY_TOKEN, so a test can check the requests a stand-in gateway
+// received carry it.
+const Token = "harness-consumer-key"
+
+// Aliases is each alias the base configuration's gateway block names.
+var Aliases = []string{"vision", "audio", "agent", "embedding"}
+
+// Listing is the model listing of every alias in Aliases, as Torii answers
+// an alias's /v1/models: the alias as the model's id, with the model its
+// row serves as the root.
+var Listing = []string{
+	`{"id":"vision","object":"model","owned_by":"gateway","root":"nvidia/Gemma-4-26B-A4B-NVFP4"}`,
+	`{"id":"audio","object":"model","owned_by":"gateway","root":"google/gemma-4-E4B-it"}`,
+	`{"id":"agent","object":"model","owned_by":"gateway","root":"openai/gpt-oss-120b"}`,
+	`{"id":"embedding","object":"model","owned_by":"gateway","root":"intfloat/multilingual-e5-large"}`,
+}
+
+// Torii stands in for the model gateway: one loopback endpoint, closed when
+// the test ends, that answers every alias's model listing with entries,
+// each a whole JSON object.
+func Torii(t testing.TB, entries ...string) *aitest.Endpoint {
+	t.Helper()
+	return aitest.Serve(t, aitest.Routes{Models: func(context.Context, aitest.ModelsRequest) aitest.Reply {
+		var r aitest.ModelsReply
+		for _, e := range entries {
+			r.Entries = append(r.Entries, jsontext.Value(e))
+		}
+		return r
+	}})
+}
+
+func gateway(e *aitest.Endpoint) []string {
+	env := []string{"AI_GATEWAY_TOKEN=" + Token}
+	for _, alias := range Aliases {
+		env = append(env, "BUNREI_GATEWAY_ALIASES_"+strings.ToUpper(alias)+"="+e.URL())
+	}
+	return env
+}
 
 func getenv(name, def string) string {
 	if v := os.Getenv(name); v != "" {
@@ -76,6 +118,9 @@ func Main(m *testing.M) {
 // the base configuration file and the harness's own variables alone,
 // against the compose database.
 type Options struct {
+	// Gateway is the stand-in gateway every alias is aimed at. Nil starts a
+	// Torii answering the Listing.
+	Gateway *aitest.Endpoint
 	// Env appends further KEY=VALUE overrides, applied last.
 	Env []string
 }
@@ -102,6 +147,9 @@ func Launch(t testing.TB, opts Options) *Service {
 	t.Helper()
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(processtest.FreePort(t)))
 	s := &Service{addr: addr, client: webtest.NewClient("http://" + addr)}
+	if opts.Gateway == nil {
+		opts.Gateway = Torii(t, Listing...)
+	}
 	s.Process = processtest.Launch(t, environment(opts, addr)...)
 	return s
 }
@@ -126,6 +174,7 @@ func environment(opts Options, addr string) []string {
 		"BUNREI_SERVER_PORT=" + port,
 	}
 	env = append(env, stack()...)
+	env = append(env, gateway(opts.Gateway)...)
 	return append(env, opts.Env...)
 }
 
@@ -174,15 +223,16 @@ func Database(t testing.TB) *sql.DB {
 
 // Compose loads the service's configuration as the binary does, from the
 // module root's base file with the harness's variables pointing it at the
-// compose stack, and returns the App described over it, unbuilt, so a test
-// can Build and drive a node no route reaches, such as the content store or
-// the job root. It sets the variables and the working directory for the
-// test's duration, so a test that calls it cannot run in parallel.
+// compose stack and its gateway aliases at a Torii answering the Listing,
+// and returns the App described over it, unbuilt, so a test can Build and
+// drive a node no route reaches, such as the content store or the job root.
+// It sets the variables and the working directory for the test's duration,
+// so a test that calls it cannot run in parallel.
 func Compose(t *testing.T) *app.App {
 	t.Helper()
 	t.Chdir("..")
 	t.Setenv("BUNREI_ENV", "")
-	for _, kv := range stack() {
+	for _, kv := range append(stack(), gateway(Torii(t, Listing...))...) {
 		name, value, _ := strings.Cut(kv, "=")
 		t.Setenv(name, value)
 	}

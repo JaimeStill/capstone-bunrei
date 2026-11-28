@@ -14,6 +14,10 @@ var (
 	// ErrExtractionTooLarge reports extracts that marshal past [ExtractionLimit] together: a 413.
 	ErrExtractionTooLarge = errors.New("the extracts exceed the extraction limit")
 
+	// ErrUnknownProfile reports a Submit or CompleteUpload naming a profile Bunrei doesn't serve,
+	// or asking an extract of a profile that has no extraction model: a 422.
+	ErrUnknownProfile = errors.New("the profile is not served")
+
 	// ErrConflict reports a Submit repeating an ID, or a CompleteUpload repeating an upload,
 	// with a different request: a 409.
 	ErrConflict = errors.New("the ID was submitted with a different request")

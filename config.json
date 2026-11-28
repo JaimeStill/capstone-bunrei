@@ -78,5 +78,72 @@
     "content_age": "1608h",
     "input_age": "720h"
   },
+  "gateway": {
+    "aliases": {
+      "vision": "http://gb10-2:3000/vision/v1",
+      "audio": "http://gb10-2:3000/audio/v1",
+      "agent": "http://gb10-2:3000/agent/v1",
+      "embedding": "http://gb10-2:3000/embedding/v1"
+    },
+    "response_header_timeout": "600s",
+    "retry": {
+      "max_attempts": 3,
+      "base_delay": "500ms",
+      "max_delay": "30s"
+    }
+  },
+  "bounds": {
+    "vision": 4,
+    "transcription": 32,
+    "extraction": 4,
+    "embeddings": 4
+  },
+  "profiles": [
+    {
+      "name": "standard",
+      "version": 1,
+      "transcription_mode": "chat",
+      "input_types": {
+        "document": {"prefix": "passage: "},
+        "query": {"prefix": "query: "}
+      },
+      "settings": {
+        "vision": {
+          "endpoint": "vision",
+          "model": "vision",
+          "prompt": "Transcribe the text in this picture. If it has no text, describe it in one sentence.",
+          "max_tokens": 2048,
+          "reasoning": "none",
+          "native": {"temperature": 1.0, "top_p": 0.95, "top_k": 64},
+          "max_pixels": 2580480,
+          "layer_words": 100
+        },
+        "transcription": {
+          "endpoint": "audio",
+          "model": "audio",
+          "max_tokens": 512,
+          "native": {"temperature": 0}
+        },
+        "extraction": {
+          "endpoint": "agent",
+          "model": "agent",
+          "max_tokens": 4096,
+          "window_runes": 100000
+        },
+        "embeddings": {
+          "endpoint": "embedding",
+          "model": "embedding",
+          "dimensions": 1024,
+          "tokenizer": "embedding",
+          "batch": 16,
+          "chunk_size": 480,
+          "chunk_runes": 8192
+        },
+        "pending": 16,
+        "batch_bytes": 524288,
+        "words_per_second": 8
+      }
+    }
+  ],
   "shutdown_timeout": "10s"
 }

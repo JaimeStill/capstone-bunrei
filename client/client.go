@@ -46,8 +46,9 @@ func New(base string, httpClient *http.Client) (*Client, error) {
 // Submit sends the Submit Command, POST /jobs, and returns the job it queued, or the first job
 // when cmd repeats an earlier Submit's ID and request. It refuses a document past the
 // small-document limit with [ErrContentTooLarge], extracts past 256 KiB together with
-// [ErrExtractionTooLarge], an ID repeated with a different request with [ErrSubmitConflict], and
-// a malformed Command with [ErrInvalidRequest].
+// [ErrExtractionTooLarge], a profile Bunrei doesn't serve, or an extract of a profile without
+// extraction, with [ErrUnknownProfile], an ID repeated with a different request with
+// [ErrSubmitConflict], and a malformed Command with [ErrInvalidRequest].
 func (c *Client) Submit(ctx context.Context, cmd Submit) (Job, error) {
 	var j Job
 	err := c.do(ctx, http.MethodPost, c.url("jobs"), cmd, http.StatusAccepted, &j)
@@ -58,8 +59,9 @@ func (c *Client) Submit(ctx context.Context, cmd Submit) (Job, error) {
 // upload cmd names, and returns the job it queued, or the first job when cmd repeats an earlier
 // CompleteUpload of the upload with the same profile and extracts. It refuses an upload with no
 // completed record with [ErrUploadNotFound], a repeat with a different profile or extracts with
-// [ErrSubmitConflict], extracts past 256 KiB together with [ErrExtractionTooLarge], and a
-// malformed Command with [ErrInvalidRequest].
+// [ErrSubmitConflict], extracts past 256 KiB together with [ErrExtractionTooLarge], a profile
+// Bunrei doesn't serve, or an extract of a profile without extraction, with [ErrUnknownProfile],
+// and a malformed Command with [ErrInvalidRequest].
 func (c *Client) CompleteUpload(ctx context.Context, cmd CompleteUpload) (Job, error) {
 	var j Job
 	err := c.do(ctx, http.MethodPost, c.url("uploads", cmd.Upload, "complete"), cmd, http.StatusAccepted, &j)
