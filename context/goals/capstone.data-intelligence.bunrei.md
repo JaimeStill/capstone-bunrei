@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.bunrei
 
-- **State:** building
-- **Task:** profiles
-- **Branch:** profiles
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -15,104 +15,13 @@
 7. [x] state
 8. [x] document-extraction
 9. [x] api
-10. [ ] profiles
+10. [x] profiles
 11. [ ] messaging-follow
 12. [ ] jobs
 13. [ ] prompts
 14. [ ] event-stream
 15. [ ] tool-packaging
 16. [ ] foundation-notes
-
-## Task brief · profiles
-
-**Problem**
-
-Bunrei takes jobs but can't run any. No processing profile exists, so nothing builds a docinfer
-pipeline, ListProfiles answers 404, and Submit accepts any profile name. Bunrei also has no
-gateway key. docinfer's settings and pipeline assembly live inside cmd/docinfer, where no other
-host can reach them. `jobs` needs the pipelines first.
-
-**Behaviors**
-1. docinfer exports a `profile` package. It holds each capability's settings as JSON (vision,
-   transcription, extraction with `window_runes`, embeddings with its chunker, plus pending, batch
-   bytes, embed batch, and words per second) and validates them under docinfer's no-defaults rule.
-2. The package resolves each capability's served model from its client's model listing (the
-   entry's `root`), else from `served_model`. It refuses a listing that disagrees with
-   `served_model`, and a capability that has neither, naming the capability, the endpoint, and the
-   model.
-3. The package builds a `docinfer.Pipeline` from the settings, the host's clients for each
-   capability and the tokenizer, a `Bounds` the host passes in, and a cache. Each host keeps its
-   own transport, environment, and reports.
-4. cmd/docinfer builds through the package. Its configuration keys, `layer_words` among them, and
-   its environment, manifests, and reports are unchanged. It gains an `extraction` block, and a run
-   option that names an extract (name, prompt, schema) to run.
-5. Bunrei's configuration holds a gateway section (Torii's base URL for each alias, its response
-   header timeout, and the token from `AI_GATEWAY_TOKEN`), per-replica bounds (vision 4,
-   transcription 32, extraction 4, embeddings 4), and named, versioned profiles, each one set of the
-   package's settings. The starting profile follows docinfer's acceptance: Gemma 4's card sampling,
-   `max_pixels` 2,580,480, `layer_words` 100, chat transcription at temperature 0 with `max_tokens`
-   512, e5's input types, 8,192 chunk runes, and `window_runes` 100,000.
-6. At startup Bunrei resolves every profile's served models and builds one pipeline per profile.
-   All share one `Bounds` and docinfer's PostgreSQL cache. A profile that can't resolve fails the
-   start, naming the profile and capability.
-7. ListProfiles at `GET /api/profiles` returns a bare JSON array of `client.Profile`: each name with
-   its pipeline's resolved docinfer `Profile`, in configuration order.
-8. Submit and CompleteUpload refuse a profile Bunrei doesn't serve with a 422
-   `urn:standards-lab:bunrei:problem:unknown-profile`, before anything is staged or appended. They
-   refuse the same way any extract (Extract, Document, or Timeline) on a profile that has no
-   extraction model.
-9. The `client` module exports `ProblemUnknownProfile` and `ErrUnknownProfile`;
-   `Client.ListProfiles` returns the served profiles. Released as `client/v0.2.0`.
-10. Bunrei holds its gateway key in an age-encrypted fnox file with one age provider (recipients
-    `laptop` and `backup`), wired through mise. Its check runs a secrets lint that refuses an
-    undescribed secret, a plaintext value, a tracked age key, and an unignored local override.
-11. Torii admits Bunrei's bulk key: the key-list entry `bunrei`, class `bulk`, is in ai-hosting's
-    key list, and gb10-2 has rendered it. A live test, gated on the token, resolves the starting
-    profile against Torii and embeds one text under the key.
-
-**Test seams**
-- The `profile` package's API, against go-ai's `aitest` servers.
-- cmd/docinfer's existing integration tier.
-- Bunrei's HTTP API through `client.Client`, with `aitest` standing in for Torii.
-- The live tier, gated on `AI_GATEWAY_TOKEN`.
-
-**Slices**
-1. **Upgrade docinfer**: go-ai v0.6.0 in the base, cmd/docinfer, and acceptance modules, go-core
-   v0.14.0 in cmd/docinfer; done when docinfer's currency exits 0 and its check passes.
-   (ai-hosting reports only a held item; capstone-bunrei is current.)
-2. **docinfer's `profile` package** (behaviors 1–3), with v0.7.0's changelog entry.
-3. **cmd/docinfer on the package** (behavior 4), with its next changelog entry.
-4. **Bunrei's profiles** (behaviors 5–6), on docinfer v0.7.0 and go-ai v0.6.0 through a transient
-   `replace` removed once v0.7.0 is tagged, before Bunrei merges.
-5. **ListProfiles and the refusals** (behaviors 7–8), through the client.
-6. **The client module's release readiness** (behavior 9).
-7. **Secrets** (behavior 10), with the README's configuration.
-8. **The key** (behavior 11): the session runs `hosting key issue bunrei bulk` on Bunrei's
-   repository, commits Bunrei's fnox file and ai-hosting's key list on the `profiles` branches;
-   once ai-hosting merges, it renders on gb10-2 over ssh in its own call, then runs the live test.
-
-**Out of scope**
-
-Running jobs (workers, dispatch, checkpoint, dead letters, fencing, working directory: `jobs`);
-following a subject (`messaging-follow`); prompt overrides (`prompts`); stage, inference, and
-batch events (`event-stream`); renaming `layer_words`; any change to docproc, go-messaging, or
-Torii's routes and classes; tool packaging.
-
-**Door**
-
-One-way for the tags, which reach consumers outside the repositories, and in practice for the key:
-its ciphertext enters Bunrei's public history and the render admits it on the live gateway
-(withdrawn by `hosting key revoke bunrei` and another render). Everything else is two-way.
-
-**Release**
-- docinfer: `v0.7.0`, then, on its `profiles-require` branch, `postgres/v0.1.5` and
-  `cmd/docinfer/v0.5.0`.
-- capstone-bunrei: `client/v0.2.0`. The service itself is not tagged.
-- ai-hosting: no tag.
-
-## Progress
-
-slices 8/8 committed (render and live run wait on the escalation) · standards ✓ (2f28e33, 81c8450, docinfer 63334a0) · spec ✓ no gaps · editor ✓
 
 ## Decisions
 
