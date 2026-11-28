@@ -112,7 +112,7 @@ its ciphertext enters Bunrei's public history and the render admits it on the li
 
 ## Progress
 
-slices 0/8 committed · standards — · spec — · editor —
+slices 8/8 committed (render and live run wait on the escalation) · standards ✓ (2f28e33, 81c8450, docinfer 63334a0) · spec ✓ no gaps · editor ✓
 
 ## Decisions
 
@@ -124,7 +124,6 @@ slices 0/8 committed · standards — · spec — · editor —
   to vision. 100 is a starting value, to be tuned from the live run's measurements of thin
   pages skipped and vision words lost. Rejected OCRmyPDF's any-text rule, which skips every thin
   page, and bitmap coverage, which needs a Python layout pass or a new docproc adapter.
-- text-layer: Bunrei's profile carries the threshold, set at `jobs`.
 - text-layer: a OneNote picture is an image and uses vision. Its OCR text reaches chunks only
   through its page's Markdown, and there is no backlog entry for it.
 - vision: Bunrei's profile prompts are defaults; an active override stored at runtime replaces
@@ -137,7 +136,7 @@ slices 0/8 committed · standards — · spec — · editor —
   them.
 - vision: the override Queries and Commands join the protocol and the `client` module.
 - vision: a new task, `prompts`, after `jobs`, builds the override store, API, and resolution;
-  `jobs` builds pipelines from configured prompts only. Whether Bunrei and Mikoshi share an
+  `profiles` builds pipelines from configured prompts only. Whether Bunrei and Mikoshi share an
   override library is decided when `prompts` is planned.
 - vision: Mikoshi's chat agent system prompt (`.mikoshi` `context-tools`) follows the same pattern.
 - vision: kept card sampling; rejected the finding's lower vision temperature (temperature 0 loops
@@ -170,29 +169,19 @@ slices 0/8 committed · standards — · spec — · editor —
 - document-extraction: a text past `Extraction.WindowRunes` is windowed by `chunk.Splitter` and
   combined by repeated calls with the same Extract under a fixed combine instruction, every call
   cached by its own input's SHA-256. A rune bound, since the gateway can't tokenize for `agent`.
-  No default; Bunrei's profile sets it at `jobs`. Rejected Athena's 10,000-character truncation,
+  No default. Rejected Athena's 10,000-character truncation,
   marking long texts incomplete, and langchaingo's map-reduce chain.
 - document-extraction: `job` yields no checkpoint while `Document` is set; Bunrei's `jobs` resumes
   such a job from the start. Rejected carrying text SHA-256s in `Checkpoint`.
 - api: Submit and CompleteUpload enqueue each job on BUNREI_WORK; `jobs` only consumes it.
 - api: CancelJob cancels only a `queued` job; `jobs`' fencing ends a started one.
-- api: ListProfiles is `GET /api/profiles`, a bare JSON array of `client.Profile`; `jobs` serves it.
-- api: the unknown-profile refusal is `jobs`'.
 - api: Bunrei's own Commands and Queries refuse with `client`'s
   `urn:standards-lab:bunrei:problem:<name>` types; the upload protocol keeps go-web-sdk's and the
   draft's types, and an unmatched route keeps `about:blank`.
 - profiles: a library that serves several hosts exports its settings and their assembly; each host
   keeps its own transport, environment, and reports. docinfer's `profile` package (v0.7.0) builds
   pipelines for cmd/docinfer and Bunrei. Rejected: Bunrei's own copy of cmd/docinfer's config.
-- profiles: one `docinfer.Pipeline` per profile, one shared `Bounds` per replica (vision 4,
-  transcription 32, extraction 4, embeddings 4): the bulk key's in-flight cap ai-hosting leaves to
-  Bunrei.
-- profiles: served models resolve at startup from the listing's `root`, else `served_model`; a
-  profile that resolves neither fails the start.
-- profiles: `layer_words` keeps its name everywhere (100); `window_runes` is 100,000.
-- profiles: an unknown profile, and any extract on a profile with no extraction model, is a 422
-  `unknown-profile` at Submit and CompleteUpload (`client/v0.2.0`).
-- profiles: Bunrei's gateway key is consumer `bunrei`, class `bulk`, as `AI_GATEWAY_TOKEN`.
+- profiles: `layer_words` keeps its name everywhere; rejected renaming it.
 - jobs: fencing follows the job's subject through go-messaging's `Journal.Follow`, a headers-only
   ordered consumer on nats, built by `messaging-follow`. Rejected: polling `Read`, a KV watch, a
   core NATS subscription, cancellation on the queue's delivery context.
@@ -219,10 +208,10 @@ slices 0/8 committed · standards — · spec — · editor —
   `vision`: resolved by keeping the starting vision prompt and card sampling, since over
   docs-corpus v0.2.0 only 2 of 1,234 pages with at least 100 layer words come back described, both
   one unreadable table (docinfer's `docs/acceptance.md`, "Described pages").
-- coordinator · `docs/data-intelligence.md`, "docinfer's configuration": add the vision
-  layer-word threshold, cmd/docinfer's `vision.layer_words`, starting at 100, to be tuned from
-  the thresholds docinfer's `docs/acceptance.md` measures ("The layer-word threshold"), and
-  `Extraction.WindowRunes`, 100,000 in Bunrei; hosts build through docinfer's `profile` package.
+- coordinator · `docs/data-intelligence.md`, "docinfer's configuration": add vision's
+  `layer_words`, 100 in cmd/docinfer and Bunrei, to be tuned from docinfer's
+  `docs/acceptance.md` ("The layer-word threshold"), and `Extraction.WindowRunes`, 100,000 in
+  Bunrei; hosts build through docinfer's `profile` package.
 - docs-corpus · `docs/baseline.md`, "v0.2.0": add the runs `docproc-v0.10.0/` (binaries
   `bin-v0.10.0/`) and `docinfer/text-layer/`; link docinfer's
   `docs/acceptance.md#docs-corpus-v020-with-the-text-layer-skip`.
@@ -274,7 +263,7 @@ slices 0/8 committed · standards — · spec — · editor —
   objects; `client` is released by tag from `client/v0.1.0`. "Models and stages": Bunrei's
   configured vision and transcription prompts are defaults; an active runtime override replaces
   each, per profile and stage. "Tool packaging": a deployment supplies the database password and
-  storage key as secrets (Bunrei's README, "Configuration").
+  storage key, and `AI_GATEWAY_TOKEN`, as secrets (Bunrei's README, "Configuration").
 - coordinator · `context/data-intelligence.md` go-messaging asks: append, work queue built
   (v0.4.0, v0.5.0); remaining asks move to `event-stream` and `jobs`.
 - capstone-data-intelligence · `context/protocol.md`, `events.md`, `athena.md`: docinfer v0.6.0
@@ -291,4 +280,5 @@ slices 0/8 committed · standards — · spec — · editor —
   provider of go-messaging's work-queue contract; docinfer cache retention.
 - architecture · `principles/tool-beside-library.md`: a library with several hosts exports its
   settings and their assembly; hosts keep their own transport (docinfer's `profile`).
-- coordinator · `docs/data-intelligence.md`, "Distribution": Bunrei's bounds and `workers`.
+- coordinator · `docs/data-intelligence.md`, "Distribution": one `Bounds` per replica (vision 4,
+  transcription 32, extraction 4, embeddings 4) caps the bulk key; `jobs`' `workers`.

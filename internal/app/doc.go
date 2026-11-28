@@ -84,24 +84,26 @@
 // stream, which holds the jobs on bunrei.work and their dead letters on
 // bunrei.work.dead. Each provisions its stream on file storage at Start,
 // with the block's max age, and joins the readiness probe. The submissions
-// node enqueues on the work queue; no worker runs on it yet. The pipelines
-// are the root-level pipelines package's Set, the lookup of each processing
-// profile's docinfer pipeline by its versioned name, over one go-ai client
-// per capability of each profile and the tokenizer, built here against the
-// gateway block's alias for the capability's endpoint in Chat Completions,
-// with the block's retry policy, the token as the bearer token, a transport
-// whose response header timeout is the block's, the profile's
-// transcription mode on its transcription client, and its input types on
-// its embeddings and tokenizer clients; over one docinfer.Bounds of the
-// bounds block, which every pipeline shares; and over docinfer's PostgreSQL
-// cache on the sql, which every pipeline shares too. Its Start opens the
-// cache, resolves every profile's served models, and builds each pipeline,
-// so a profile that can't resolve fails the startup, naming the profile
-// and the capability; it joins no readiness check. The profiles node Uses
-// it, so it sits in a layer below the server, and no request is taken
-// before every pipeline is built. An auth client
-// joins as the service grows, its own node, with any order it needs
-// declared on its Define line. A service whose value implements
+// node enqueues on the work queue; no worker runs on it yet.
+//
+// The pipelines node is the root-level pipelines package's Set: each
+// processing profile's docinfer pipeline, looked up by its versioned name.
+// It builds one go-ai client per capability of each profile, plus the
+// tokenizer, against the gateway block's alias for that capability's
+// endpoint, in Chat Completions. Each client carries the block's retry
+// policy, the token as its bearer token, and a transport whose response
+// header timeout is the block's. A profile's transcription client carries
+// its transcription mode; its embeddings and tokenizer clients carry its
+// input types. Every pipeline shares one docinfer.Bounds, from the bounds
+// block, and the inference cache node's docinfer cache over the sql. Start
+// opens the cache, resolves every profile's served models, and builds each
+// pipeline, so a profile that can't resolve fails the startup, naming the
+// profile and the capability; the node joins no readiness check. The
+// profiles node Uses it, so it sits in a layer below the server, and no
+// request is taken before every pipeline is built.
+//
+// An auth client joins as the service grows, its own node, with any order
+// it needs declared on its Define line. A service whose value implements
 // lifecycle.Subsystem takes part in startup and shutdown through its own
 // methods, and its constructor opens nothing: connectivity belongs to its
 // Start, so a failed Build leaks no connections.

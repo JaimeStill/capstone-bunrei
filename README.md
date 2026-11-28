@@ -48,7 +48,7 @@ Each task wraps a plain command, so the repository works without mise:
 
 ## Testing
 
-Three tiers. The unit tier is hermetic and runs on every pull request: `go test -race ./...`,
+Bunrei has three test tiers. The unit tier is hermetic and runs on every pull request: `go test -race ./...`,
 touching no service, network, or disk. The integration tier is the `integration` package: an
 untagged harness that builds `cmd/server` once, runs it as a subprocess configured by `BUNREI_*`
 variables on a port it reserved, and drives it through its HTTP surface, over the toolkit the
@@ -114,7 +114,7 @@ Configuration layers in a fixed precedence, later sources winning:
    - `BUNREI_SHUTDOWN_TIMEOUT`
 
 Bunrei owns seven blocks besides `reads`: `objects`, `submissions`, `uploads`, and `sweep` for
-its objects and records, and `gateway`, `bounds`, and `profiles` for the processing.
+its objects and records, and `gateway`, `bounds`, and `profiles` for processing.
 [Service configuration](docs/configuration.md) describes each. The gateway's token is read only
 from `AI_GATEWAY_TOKEN` ([Secrets](#secrets)).
 
@@ -129,8 +129,9 @@ not declare fails the load.
 
 ## The client module
 
-Bunrei serves its Commands, its Queries, and its resumable upload under `/api`. The nested `client` module, `github.com/JaimeStill/capstone-bunrei/client`, is that
-protocol in Go; its [package documentation](client/doc.go) lists every method and its route.
+Bunrei serves its Commands, its Queries, and its resumable upload under `/api`. The nested
+`client` module, `github.com/JaimeStill/capstone-bunrei/client`, is that protocol in Go; its
+[package documentation](client/doc.go) lists every method and its route.
 
 The module is released by tag, `client/v0.1.0` and on, with its own
 [changelog](client/CHANGELOG.md). A caller such as Mikoshi imports the published version:

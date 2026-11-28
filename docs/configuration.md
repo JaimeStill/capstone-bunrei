@@ -1,7 +1,7 @@
 # Service configuration
 
-Bunrei's own configuration blocks besides `reads`; the library blocks, and how the layers
-combine, are in the [README](../README.md#configuration).
+This page describes the configuration blocks Bunrei owns, except `reads`. The
+[README](../README.md#configuration) describes the library blocks and how the layers combine.
 
 ## Objects, submissions, uploads, and sweep
 
@@ -20,14 +20,14 @@ rewritten only once it is older than that.
 
 ## Gateway
 
-`gateway` is how Bunrei reaches Torii, the model gateway ai-hosting runs on gb10-2, which it
-speaks Chat Completions to:
+`gateway` configures how Bunrei reaches Torii, the model gateway ai-hosting runs on gb10-2, over
+Chat Completions:
 
 - `aliases` maps each alias a profile names as an endpoint or tokenizer to its base URL;
   `config.json` names `vision`, `audio`, `agent`, and `embedding`, each under
   `http://gb10-2:3000/`. `BUNREI_GATEWAY_ALIASES_<ALIAS>` overrides an alias a file names.
-- `response_header_timeout` (600s) is the transport's wait for each reply's header, 0 waiting for
-  as long as the reply takes (`BUNREI_GATEWAY_RESPONSE_HEADER_TIMEOUT`).
+- `response_header_timeout` (600s) is how long the transport waits for each reply's header; 0
+  waits as long as the reply takes (`BUNREI_GATEWAY_RESPONSE_HEADER_TIMEOUT`).
 - `retry` is go-ai's retry policy for a request the gateway may answer later: `max_attempts` (3),
   `base_delay` (500ms), and `max_delay` (30s), overridden by `BUNREI_GATEWAY_RETRY_MAX_ATTEMPTS`,
   `BUNREI_GATEWAY_RETRY_BASE_DELAY`, and `BUNREI_GATEWAY_RETRY_MAX_DELAY`.
@@ -37,9 +37,9 @@ never from a file; [Secrets](secrets.md) covers where it comes from.
 
 ## Bounds
 
-`bounds` caps the model requests of each capability the replica keeps in flight, shared by every
-profile's pipeline: `vision` (4), `transcription` (32), `extraction` (4), and `embeddings` (4),
-each at least 1, each overridden by `BUNREI_BOUNDS_<KEY>`.
+`bounds` caps how many model requests of each capability the replica keeps in flight, across
+every profile's pipeline: `vision` (4), `transcription` (32), `extraction` (4), and `embeddings`
+(4). Each is at least 1, and `BUNREI_BOUNDS_<KEY>` overrides it.
 
 ## Profiles
 
@@ -48,7 +48,7 @@ them. A file's list replaces the one beneath it whole, and so does `BUNREI_PROFI
 of profiles. Each profile has:
 
 - `name` and `version`, which make the versioned name a request names, such as `standard@v1`;
-- `transcription_mode`, the transcription client's `route` or `chat`, `route` when unset;
+- `transcription_mode`, the transcription client's mode, `route` (when unset) or `chat`;
 - `input_types`, the embedding model's input-type conventions, `{}` declaring none;
 - `settings`, docinfer's profile settings, which startup decodes and validates.
 
