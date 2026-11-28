@@ -6,7 +6,7 @@ require (
 	github.com/JaimeStill/capstone-bunrei/client v0.0.0-00010101000000-000000000000
 	github.com/nats-io/nats.go v1.56.0
 	github.com/standards-lab/docinfer v0.7.0
-	github.com/standards-lab/docinfer/postgres v0.1.4
+	github.com/standards-lab/docinfer/postgres v0.1.5
 	github.com/standards-lab/docproc v0.10.0
 	github.com/standards-lab/docproc/postgres v0.1.8
 	github.com/standards-lab/docproc/storage v0.1.8
@@ -52,5 +52,3 @@ require (
 )
 
 replace github.com/JaimeStill/capstone-bunrei/client => ./client
-
-replace github.com/standards-lab/docinfer => ../../architecture/docinfer
