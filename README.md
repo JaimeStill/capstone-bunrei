@@ -33,12 +33,12 @@ Each task wraps a plain command, so the repository works without mise:
 
 | Task | Command | What it does |
 |------|---------|--------------|
-| `mise run check` | build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `lint-context`, `lint-references` | The one read-only check, as CI runs it; the lints run at the project root and, when the project is nested in a git repository, at its top level |
+| `mise run check` | build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `lint-context`, `lint-references`, `lint-secrets` | The one read-only check, as CI runs it; the context and reference lints run at the project root and, when the project is nested in a git repository, at its top level |
 | `mise run currency` | `bash scripts/currency.sh` | Report requirements, Go version, tools, and action pins behind their latest |
 | `mise run upgrade` | `go mod edit -go=<current minor> -toolchain=none`, `go get <direct>@latest`, `go mod tidy`, `mise upgrade --bump --local` | Upgrade the go directive, requirements, and tools, rewriting `go.mod` and `mise.toml` |
 | `mise run build` | `go build ./...` | Build the module |
 | `mise run vet` | `go vet -tags integration ./...` | Compile-check and vet, the integration suite included |
-| `mise run serve` | `go run ./cmd/server` | Run the service locally |
+| `mise run serve` | `go run ./cmd/server` | Run the service locally, with the gateway key ([Secrets](#secrets)) |
 | `mise run test` | `go test -race ./...` | Run the unit tier |
 | `mise run integration` | `docker compose up -d --wait --build`, then `go test -race -count=1 -tags integration ./integration/` | Run the integration tier against the built service on the isolated compose stack, then tear the stack down |
 | `mise run fmt` | `gofmt -w .` | Format the source |
@@ -104,25 +104,22 @@ Configuration layers in a fixed precedence, later sources winning:
    - `BUNREI_SWEEP_INTERVAL`, `BUNREI_SWEEP_BATCH`, and `BUNREI_SWEEP_<KEY>_AGE` for `outbox`,
      `inbox`, `index`, `content`, and `input`
    - `BUNREI_READS_DEFAULT_SIZE`, `BUNREI_READS_MAX_SIZE`
+   - `BUNREI_GATEWAY_*`, `BUNREI_BOUNDS_*`, `BUNREI_PROFILES` ([Service configuration](docs/configuration.md))
    - `BUNREI_SHUTDOWN_TIMEOUT`
 
-Bunrei owns four blocks besides `reads`. `objects` sets the bucket prefixes that docproc's
-content (`content/`), each job's staged input (`input/`), and the resumable uploads' chunks
-(`upload/`) are kept under, and the renew age (7 days) past which a put of an object already
-present writes it again. `submissions` sets the small-document limit (`document_limit`, 4 MiB),
-past which a document goes through an upload instead of Submit, and how long a Submit's
-idempotency record is kept (`retention`, 30 days). `uploads` sets how long an upload, and then
-its completed record, lasts (`lifetime`, 24 hours), and the most bytes one append carries
-(`chunk_size`, 4 MiB); the sweeper reclaims `upload/` at twice the lifetime. `sweep` sets how often
-the sweeper runs each reclaimer, the budget of one pass, and the age past which each reclaimer
-deletes: published outbox rows and handled inbox rows at 7 days, docproc's index entries at 30,
-objects under `content/` at 67, and objects under `input/` at 30. Startup refuses a content or
-input age at or below the renew age, since an object still in use is rewritten only once it is
-older than that.
+Bunrei owns seven blocks besides `reads`: `objects`, `submissions`, `uploads`, and `sweep` for
+its objects and records, and `gateway`, `bounds`, and `profiles` for the processing.
+[Service configuration](docs/configuration.md) describes each. The gateway's token is read only
+from `AI_GATEWAY_TOKEN` ([Secrets](#secrets)).
 
 Every file is optional — a deployment can run on the base file and environment variables alone,
 or on environment variables only. Each file present decodes strictly: a key the `Config` types do
 not declare fails the load.
+
+## Secrets
+
+[Secrets](docs/secrets.md) covers the age-encrypted [`fnox.toml`](fnox.toml), whose gateway key
+`serve` passes to the service as `AI_GATEWAY_TOKEN`, and how to get a key of your own.
 
 ## The client module
 
