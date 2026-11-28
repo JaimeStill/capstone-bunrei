@@ -8,5 +8,6 @@
 // docinfer's profile.Resolve, and builds each pipeline with profile.New; a profile that can't
 // resolve or build fails the start, naming the profile and the capability. [Set.Pipeline] looks a
 // pipeline up by its profile's versioned name, [Set.Profile] the pipeline's resolved docinfer
-// Profile, and [Set.Names] lists the names in configuration order. The package builds no client and imports nothing of the service's composition root.
+// Profile, and [Set.Names] lists the names in configuration order. The package builds no client
+// and imports nothing of the service's composition root.
 package pipelines

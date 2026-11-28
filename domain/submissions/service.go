@@ -55,12 +55,13 @@ type Service struct {
 }
 
 // New constructs the service over db, the session the submission and completed_upload tables
-// are migrated in; profiles, the lookup of the profiles a request may name; input, the store a job's input is staged in by its SHA-256; root, the job
-// root the queued event is appended through; and queue, the work queue. limit is the
-// small-document limit in bytes, retention how long a submission record holds its ID, and
-// lifetime how long a completed upload's record stays from its completion. Construction
-// compiles the statements and performs no I/O. A nil dependency, or a limit, retention, or
-// lifetime that is not positive, is a wiring defect and panics.
+// are migrated in; profiles, the lookup of the profiles a request may name; input, the store a
+// job's input is staged in by its SHA-256; root, the job root the queued event is appended
+// through; and queue, the work queue. limit is the small-document limit in bytes, retention how
+// long a submission record holds its ID, and lifetime how long a completed upload's record stays
+// from its completion. Construction compiles the statements and performs no I/O. A nil
+// dependency, or a limit, retention, or lifetime that is not positive, is a wiring defect and
+// panics.
 func New(db *sqlate.DB, profiles Profiles, input *docstorage.Content, root *jobs.Service, queue messaging.Queue, limit int64, retention, lifetime time.Duration) *Service {
 	switch {
 	case db == nil:
