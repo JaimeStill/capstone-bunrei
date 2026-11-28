@@ -6,8 +6,8 @@
 //   - infrastructure.go: defineInfrastructure, the lifecycle configuration
 //     and the services the application is composed on: the logger, the
 //     PostgreSQL pool, the object store, the content and input stores
-//     over it, the JetStream job journal and work queue, and the
-//     pipelines of the processing profiles;
+//     over it, the JetStream job journal and work queue, the opener of
+//     docinfer's cache, and the pipelines of the processing profiles;
 //   - admin.go: defineAdmin, the administrative services, and their /admin
 //     mount;
 //   - domain.go: defineDomain, the domain services, and their /api mount;

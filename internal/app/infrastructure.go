@@ -37,6 +37,7 @@ func defineInfrastructure(g *graph.Graph, n *Nodes) {
 	n.Input = g.Define("input", n.newInput)
 	n.JobJournal = g.Define("job journal", n.newJobJournal)
 	n.WorkQueue = g.Define("work queue", n.newWorkQueue)
+	n.InferenceCache = g.Define("inference cache", n.newInferenceCache)
 	n.Pipelines = g.Define("pipelines", n.newPipelines)
 }
 
@@ -91,9 +92,16 @@ func (n *Nodes) newWorkQueue(s *graph.Scope) (*nats.Queue, error) {
 	return nats.NewQueue(s.Use(n.Config).NATSQueue)
 }
 
+func (n *Nodes) newInferenceCache(s *graph.Scope) (func(context.Context) (docinfer.Cache, error), error) {
+	db := s.Use(n.SQL)
+	return func(ctx context.Context) (docinfer.Cache, error) {
+		return docinferpg.New(ctx, db)
+	}, nil
+}
+
 func (n *Nodes) newPipelines(s *graph.Scope) (*pipelines.Set, error) {
 	cfg := s.Use(n.Config)
-	db := s.Use(n.SQL)
+	openCache := s.Use(n.InferenceCache)
 	b := cfg.Bounds
 	bounds, err := docinfer.NewBounds(*b.Vision, *b.Transcription, *b.Extraction, *b.Embeddings)
 	if err != nil {
@@ -112,11 +120,9 @@ func (n *Nodes) newPipelines(s *graph.Scope) (*pipelines.Set, error) {
 		profiles = append(profiles, pipelines.Profile{Name: p.VersionedName(), Settings: p.Decoded, Clients: clients})
 	}
 	return pipelines.New(pipelines.Config{
-		Profiles: profiles,
-		Bounds:   bounds,
-		OpenCache: func(ctx context.Context) (docinfer.Cache, error) {
-			return docinferpg.New(ctx, db)
-		},
+		Profiles:  profiles,
+		Bounds:    bounds,
+		OpenCache: openCache,
 	}), nil
 }
 

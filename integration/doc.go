@@ -36,5 +36,9 @@
 //     stops it and reads its output and exit code.
 //
 // The harness is untagged, so the unit tier type-checks it on every pull
-// request; the suite files carry the integration tag.
+// request; the suite files carry the integration tag. The live tier's one
+// test carries the live tag instead: it builds the service's pipelines node
+// over the base configuration, with an in-memory cache, and embeds one text
+// through the starting profile against the real model gateway, skipping
+// when AI_GATEWAY_TOKEN is unset.
 package integration

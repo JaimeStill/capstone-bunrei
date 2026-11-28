@@ -23,7 +23,7 @@ GO_MODULES = ". client"
 [secrets.fnox]
 
 [tasks.check]
-description = "Build, vet, format, fix, tidy, test the unit tier, and lint every module, vetting, fixing, and linting the integration suite too, then run lint-context and lint-references at the project root and, when the project is nested, at the git top level, then lint-secrets; writes nothing"
+description = "Build, vet, format, fix, tidy, test the unit tier, and lint every module, vetting, fixing, and linting the integration and live suites too, then run lint-context and lint-references at the project root and, when the project is nested, at the git top level, then lint-secrets; writes nothing"
 run = '''
 set -eu
 export GOWORK=off
@@ -31,13 +31,13 @@ for mod in $GO_MODULES; do
   echo "check: $mod"
   cd "$MISE_PROJECT_ROOT/$mod"
   go build ./...
-  go vet -tags integration ./...
+  go vet -tags integration,live ./...
   unformatted=$(gofmt -l .)
   if [ -n "$unformatted" ]; then echo "gofmt: unformatted files:"; echo "$unformatted"; exit 1; fi
-  go fix -tags integration -diff ./...
+  go fix -tags integration,live -diff ./...
   go mod tidy -diff
   go test -race ./...
-  golangci-lint run --build-tags integration ./...
+  golangci-lint run --build-tags integration,live ./...
 done
 cd "$MISE_PROJECT_ROOT"
 root=$(pwd -P)
@@ -82,8 +82,8 @@ description = "Build the module"
 run = "go build ./..."
 
 [tasks.vet]
-description = "Run go vet, the integration suite included"
-run = "go vet -tags integration ./..."
+description = "Run go vet, the integration and live suites included"
+run = "go vet -tags integration,live ./..."
 
 [tasks.serve]
 description = "Run the service locally, granted AI_GATEWAY_TOKEN, the consumer key it sends the model gateway"
@@ -107,6 +107,11 @@ BUNREI_NATS_URL=nats://127.0.0.1:$NATS_PORT BUNREI_NATS_QUEUE_URL=nats://127.0.0
 go test -race -count=1 -tags integration ./integration/
 '''
 
+[tasks."test:live"]
+description = "Run the live tier, granted AI_GATEWAY_TOKEN: resolve the base configuration's starting profile against the real model gateway and embed one text under the key"
+secrets = ["AI_GATEWAY_TOKEN"]
+run = "go test -race -count=1 -v -tags live -run '^TestLive' ./integration/"
+
 [tasks.fmt]
 description = "Format all Go source"
 run = "gofmt -w ."
@@ -116,5 +121,5 @@ description = "Run go mod tidy"
 run = "go mod tidy"
 
 [tasks.lint]
-description = "Run golangci-lint, the integration suite included"
-run = "golangci-lint run --build-tags integration ./..."
+description = "Run golangci-lint, the integration and live suites included"
+run = "golangci-lint run --build-tags integration,live ./..."

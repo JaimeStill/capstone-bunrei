@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 
+	"github.com/standards-lab/docinfer"
 	docstorage "github.com/standards-lab/docproc/storage"
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-core/lifecycle"
@@ -52,10 +53,11 @@ type Nodes struct {
 	// store of each job's staged input, both over the storage node.
 	// JobJournal is the NATS broker that owns the BUNREI_JOBS stream, and
 	// WorkQueue the NATS work queue that owns the BUNREI_WORK stream.
-	// Pipelines is the lookup of each profile's docinfer pipeline, over the
-	// gateway's clients, the replica's bounds, and docinfer's cache on the
-	// sql; the profiles Use it, so it starts before the server takes a
-	// request.
+	// InferenceCache is the opener of docinfer's cache on the sql, which
+	// the pipelines call once, when they start. Pipelines is the lookup of
+	// each profile's docinfer pipeline, over the gateway's clients, the
+	// replica's bounds, and that cache; the profiles Use it, so it starts
+	// before the server takes a request.
 	LifecycleConfig *graph.Node[lifecycle.Config]
 	Logger          *graph.Node[*slog.Logger]
 	Database        *graph.Node[*database.DB]
@@ -65,6 +67,7 @@ type Nodes struct {
 	Input           *graph.Node[*docstorage.Content]
 	JobJournal      *graph.Node[*nats.Broker]
 	WorkQueue       *graph.Node[*nats.Queue]
+	InferenceCache  *graph.Node[func(context.Context) (docinfer.Cache, error)]
 	Pipelines       *graph.Node[*pipelines.Set]
 
 	// Admin (admin.go): the schema is one of [App.Roots] until a domain
