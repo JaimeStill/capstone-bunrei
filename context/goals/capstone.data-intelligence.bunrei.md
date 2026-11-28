@@ -17,11 +17,12 @@
 9. [x] api
 10. [x] profiles
 11. [x] messaging-follow
-12. [ ] jobs
-13. [ ] prompts
-14. [ ] event-stream
-15. [ ] tool-packaging
-16. [ ] foundation-notes
+12. [ ] docproc-settings
+13. [ ] jobs
+14. [ ] prompts
+15. [ ] event-stream
+16. [ ] tool-packaging
+17. [ ] foundation-notes
 
 ## Decisions
 
@@ -97,6 +98,26 @@
   `cancelled`; `event-stream` appends the rest; until then `completed` counts no batches.
 - jobs: `workers` defaults to max(1, GOMAXPROCS/2) with an override; memory (2 GiB per tool) and
   disk (`dispatch.Limits.Bytes` per job) are the operator's sizing.
+- jobs: an attempt that ends without completing, unfenced, with deliveries left appends
+  `attempt.failed` with its error, a drain or a lost extension included; a `cancel_requested`
+  fence appends `cancelled`, and a newer `started` appends nothing.
+- jobs: only the dead-letter worker appends `failed`, caused by the job's last `started`, its
+  attempt and error from the dead letter's headers; it acks a job that has already ended.
+- jobs: the work worker starts at max deliver 5, ack wait 30s, and backoff 30s, 2m, 10m; the
+  dead-letter worker at max deliver 10, ack wait 30s, and backoff 10s, 1m, dead-lettering onto
+  `bunrei.work.dead.parked`; each a setting in the `jobs` block.
+- jobs: `checkpoint_every` starts at 100, overridable.
+- jobs: startup requires no docproc route and logs docproc's stage table; a route without tools is
+  `no_processor`; `tool-packaging` decides the required routes.
+- jobs: `started.replica` is the host name, `os.Hostname`, with no setting.
+- jobs: recovery is proven at the unit tier over go-messaging's memory queue and by a two-instance
+  integration test that kills one instance mid-job.
+- jobs: docproc's run settings come from docproc's `settings` package (`docproc-settings`, docproc
+  v0.11.0); Bunrei's `docproc` block is adopted in `jobs`. Rejected: Bunrei's own copy of
+  cmd/docproc's bounds.
+- docproc-settings: a key whose zero means no bound or silently changes output is required and
+  refused by name when unset, `0` written for no bound; only `pdf_dpi`, `audio_limit`,
+  `concurrency`, and `puts` are optional, each defaulting to docproc's own constant or 1.
 - messaging-follow: a lost stream never surfaces as an error from Follow on nats, so a job whose
   stream is gone fails at its own next `Append`. Rejected: a bounded `MaxResetAttempts`.
 - messaging-follow: released as go-messaging v0.7.0, nats/v0.7.0, and postgres/v0.6.0, which `jobs`
