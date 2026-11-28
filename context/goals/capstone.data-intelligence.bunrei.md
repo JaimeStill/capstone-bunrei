@@ -24,6 +24,124 @@
 16. [ ] tool-packaging
 17. [ ] foundation-notes
 
+## Task brief · docproc-settings
+
+**Problem**
+
+docproc's run settings live only inside cmd/docproc, filled from 20 `DOCPROC_` environment
+variables with no JSON shape. Bunrei's `jobs` builds a dispatcher and needs the same settings.
+The `profiles:` Decision says a library with several hosts exports its settings and their
+assembly, and rejects a host's own copy. This task gives docproc a `settings` package that
+cmd/docproc and Bunrei both use, released as docproc v0.11.0, which `jobs` requires.
+
+**Behaviors**
+
+1. docproc gains a `settings` package exporting `Settings`, `Decode`, `Settings.Validate`, and an
+   assembly into `stages.Options`, `dispatch.Limits`, the claim release bound, and the puts in
+   flight. It imports only the standard library and docproc's own packages, so the base module
+   still requires `golang.org/x/text` alone.
+2. `Settings` holds 21 flat snake-case keys, each named for its `DOCPROC_` variable without the
+   prefix, plus `puts`:
+   - `tool_memory`, `unit_timeout`, `stream_idle`
+   - `max_parts`, `max_bytes`, `max_depth`
+   - `bomb_ratio`, `bomb_size`, `archive_entries`, `claim_release`
+   - `concurrency`
+   - `pdf_dpi`, `pdf_text`, `pdf_max_pixels`
+   - `frame_max_side`
+   - `magick_area`, `magick_memory`, `magick_map`, `magick_disk`
+   - `audio_limit`, `puts`
+3. Every key whose zero means "no bound" or silently changes output is required:
+   - `tool_memory`, `unit_timeout`, `stream_idle`
+   - `max_parts`, `max_bytes`, `max_depth`
+   - `bomb_ratio`, `bomb_size`, `archive_entries`, `claim_release`
+   - the four `magick_*` limits
+   - `pdf_max_pixels`, `frame_max_side`, `pdf_text`
+
+   `Validate` refuses each one left unset and names every missing key in one error. An explicit
+   `0` is accepted and means no bound.
+4. Only these four keys are optional, each defaulting to docproc's own value, which the package
+   doc names by its constant:
+   - `pdf_dpi`: `document.DefaultDPI` (150)
+   - `audio_limit`: `audio.DefaultWindowLimit` (30s)
+   - `concurrency`: 1
+   - `puts`: 1
+5. In JSON, a duration (`unit_timeout`, `stream_idle`, `claim_release`, `audio_limit`) is a Go
+   duration string such as `"10m"`, read by `time.ParseDuration`. A number or an unparsable
+   string is refused, naming the key. Sizes are integer bytes, counts are integers,
+   `bomb_ratio` is a number, and `pdf_text` is a boolean.
+6. `Validate` refuses each of the following, naming the key, and every refusal matches the
+   package's `ErrRequest`:
+   - a negative value
+   - `bomb_ratio` and `bomb_size` with exactly one of them zero
+   - a set `pdf_dpi`, `concurrency`, or `puts` below 1
+   - a set `audio_limit` that the audio cutter refuses
+   - anything `stages.Build`'s option check would refuse
+7. `Decode` decodes and validates in one step. It refuses an unknown member and input that isn't
+   JSON, each matching `ErrRequest`.
+8. A validated `Settings` assembles into three parts. An optional key left unset assembles to its
+   documented default.
+   - A `stages.Options` carrying the run bounds, the inspection options, the PDF request, the
+     frame's largest side, the Magick limits, the audio window limit, and the concurrency. Every
+     field no key covers stays zero, so `Exclude` and `Env` remain each host's own.
+   - A `dispatch.Limits` of the three caps.
+   - The release bound and the puts in flight.
+9. cmd/docproc's starting values become one `Settings` with all 21 keys set: today's values, and
+   `puts` at 1.
+   - Each `DOCPROC_` variable overrides its key, and a new `DOCPROC_PUTS` overrides `puts`. An
+     unset or empty variable keeps the starting value.
+   - A bad value still fails the run before any tool is looked up, naming every bad variable.
+   - Its command line, exit codes, run directory, and every existing variable's meaning are
+     unchanged.
+10. Documentation and releases:
+    - docproc's API docs gain the package's section: its key table, which keys are required and
+      which optional, the formats, and the defaults.
+    - The command docs gain `DOCPROC_PUTS`.
+    - Each module's CHANGELOG states its release, and `storage`, `postgres`, and `cmd/docproc`
+      require base v0.11.0.
+
+**Test seams**
+- `settings.Decode` and the assembly: table tests with JSON in, refusals and assembled options
+  out.
+- cmd/docproc's configuration node, through its existing app test harness with the environment
+  set.
+
+**Slices**
+1. Upgrade docproc. Done when docproc's currency reports only held items and its check passes.
+   - go-core v0.14.0 in cmd/docproc
+   - rust 1.100.1 and cargo-deny 0.22.2 in the mail and OneNote tools
+   - gotenberg 9.10.3-libreoffice as `picture.LibreOfficeImage`, with a CHANGELOG entry
+   - jdx/mise-action v5.4.0
+   - MimeKit, MsgKit, and typed-path stay held
+2. `Settings` and `Decode`: the shape with its JSON formats, and `Validate` with the required and
+   optional rules and every refusal, with the package doc.
+3. Assembly into `stages.Options`, `dispatch.Limits`, the release bound, and puts, with the
+   optional defaults. Proven by building stages from an assembled value over the unit tier's
+   stand-in tools. Includes the API docs section.
+4. Move cmd/docproc onto `settings`, adding `DOCPROC_PUTS`. The existing environment and
+   integration tests pass unchanged, and the command docs gain the row.
+5. Release prep:
+   - the base CHANGELOG's v0.11.0
+   - `storage`, `postgres`, and `cmd/docproc` require it, with CHANGELOG entries v0.1.9, v0.1.9,
+     and v0.2.9
+   - the check passes in every module
+
+**Out of scope**
+
+Bunrei's `docproc` block and its adoption (`jobs`). A JSON config file or `--config` flag for
+cmd/docproc. Settings for `Exclude`, the tool `Env`, `Inspect.Policy`, the picture request,
+`pages_per_process`, the other video and audio request fields, and the postgres index's lease and
+flush. Any library default beyond the four existing ones. Upgrading MimeKit, MsgKit, or
+typed-path.
+
+**Door**
+
+One-way for the four tags, since pushed module versions reach the module proxy and Bunrei. Every
+step before tagging is two-way.
+
+**Release**
+
+`v0.11.0`, `storage/v0.1.9`, `postgres/v0.1.9`, `cmd/docproc/v0.2.9`
+
 ## Decisions
 
 - capstone: contracts (`chunks`, `protocol`, `events`) are designed in `.foundation` at capstone-data-intelligence; Bunrei and Mikoshi build against them, and a task that reads one opens its summary with "Waits on".
