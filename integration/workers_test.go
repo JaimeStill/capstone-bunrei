@@ -208,12 +208,10 @@ func TestWorkers_ASubmittedTextDocumentReachesCompleted(t *testing.T) {
 	}
 
 	events := jobEvents(t, js, j.ID)
-	types := make([]string, len(events))
-	for i, e := range events {
-		types[i] = e.Type
-	}
-	if !slices.Equal(types, []string{client.TypeQueued, client.TypeStarted, client.TypeCompleted}) {
-		t.Fatalf("BUNREI_JOBS holds %v for the job, want queued, started, and completed", types)
+	types := eventTypes(events)
+	if len(types) < 3 || types[0] != client.TypeQueued || types[1] != client.TypeStarted || types[len(types)-1] != client.TypeCompleted ||
+		len(ofType(events, client.TypeOutput)) == 0 || len(ofType(events, client.TypeBatch)) == 0 {
+		t.Fatalf("BUNREI_JOBS holds %v for the job, want queued, started, its outputs and batches, and completed", types)
 	}
 	var started client.Started
 	if err := json.Unmarshal(events[1].Data, &started); err != nil {

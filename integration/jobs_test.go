@@ -243,13 +243,14 @@ func TestJobs_GetJobAndCancelJobOverHTTP(t *testing.T) {
 		t.Errorf("Location = %q, want /api/jobs/%s", loc, j.ID)
 	}
 	got = awaitState(t, c, j.ID, client.StateCancelled)
-	if got.Sequence != 4 {
-		t.Errorf("GetJob after CancelJob = %+v, want cancelled at sequence 4", got)
-	}
 	events := jobEvents(t, js, j.ID)
-	if len(events) != 4 || events[1].Type != client.TypeStarted || events[2].Type != client.TypeCancelRequested ||
-		events[3].Type != client.TypeCancelled || events[3].Extensions[client.ExtCausation] != events[2].ID {
-		t.Errorf("BUNREI_JOBS holds %+v, want queued, started, cancel_requested, and cancelled caused by it", events)
+	if got.Sequence != uint64(len(events)) {
+		t.Errorf("GetJob after CancelJob = %+v, want cancelled at sequence %d, the subject's last", got, len(events))
+	}
+	last := len(events) - 1
+	if last < 3 || events[1].Type != client.TypeStarted || events[last-1].Type != client.TypeCancelRequested ||
+		events[last].Type != client.TypeCancelled || events[last].Extensions[client.ExtCausation] != events[last-1].ID {
+		t.Errorf("BUNREI_JOBS holds %v, want queued, started, the run's content, cancel_requested, and cancelled caused by it", eventTypes(events))
 	}
 	processtest.WaitFor(t, "the cancelled job's work message acknowledged", func() bool {
 		return len(workMessages(t, js, j.ID)) == 0

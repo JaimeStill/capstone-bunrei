@@ -29,8 +29,10 @@
 // in one guarded append, to acknowledge a job that has ended, to append cancelled to one whose
 // cancellation is requested, or else to append started, carrying the resolved Profile. A started
 // attempt runs the staged input through the resolved runner, keeping it to its end whatever later
-// attempts resolve, resuming after the job's last checkpoint, appends checkpoint for each
-// checkpoint the run yields, and ends with completed, whose manifest carries the attempt's Done. An
+// attempts resolve, resuming after the job's last checkpoint, appends the event of each update the
+// run yields but a Progress, part, output, warning, inference, batch, or checkpoint, each caused as
+// the events note gives, and ends with completed, whose manifest counts every attempt's batches and
+// carries the attempt's Done. An
 // attempt that ends otherwise returns its error, permanent when docinfer.Permanent recognizes it or
 // the input is missing, and appends attempt.failed first when the job has deliveries left.
 //
