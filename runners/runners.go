@@ -267,7 +267,7 @@ func missing(set stages.Set) error {
 	if len(routes) == 0 {
 		return nil
 	}
-	return fmt.Errorf("runners: required routes missing, each to be provided or named in jobs.exclude: %s",
+	return fmt.Errorf("required routes missing, each to be provided or named in jobs.exclude: %s",
 		strings.Join(routes, "; "))
 }
 

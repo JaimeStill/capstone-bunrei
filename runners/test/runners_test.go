@@ -204,6 +204,9 @@ func TestStart_RefusesAMissingRouteNamingItsReason(t *testing.T) {
 	if err == nil {
 		t.Fatal("Start = nil, want a refusal of the missing routes")
 	}
+	if !strings.HasPrefix(err.Error(), "required routes missing") {
+		t.Errorf("Start = %v, want it to begin with the refusal, the lifecycle naming the runners", err)
+	}
 	for _, want := range []string{"document (gs: not found)", "office (docproc-ooxml: not found)", "jobs.exclude"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("Start = %v, want it to name %s", err, want)

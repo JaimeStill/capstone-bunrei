@@ -37,6 +37,15 @@ RUN set -eu; \
     done
 
 FROM debian:13.8-slim
+COPY <<EOF /etc/apt/preferences.d/backports
+Package: src:libreoffice src:liborcus
+Pin: release n=trixie-backports
+Pin-Priority: 500
+
+Package: *
+Pin: release n=trixie-backports
+Pin-Priority: 100
+EOF
 RUN set -eu; \
     echo 'deb http://deb.debian.org/debian trixie-backports main' > /etc/apt/sources.list.d/backports.list; \
     apt-get update; \
@@ -46,15 +55,14 @@ RUN set -eu; \
         libheif-plugin-dav1d \
         libheif-plugin-libde265 \
         libmagickcore-7.q16-10-extra \
+        libreoffice-calc-nogui \
+        libreoffice-draw-nogui \
+        libreoffice-impress-nogui \
+        libreoffice-writer-nogui \
         librsvg2-bin \
         poppler-utils \
         qpdf \
         util-linux; \
-    apt-get install -y --no-install-recommends -t trixie-backports \
-        libreoffice-calc-nogui \
-        libreoffice-draw-nogui \
-        libreoffice-impress-nogui \
-        libreoffice-writer-nogui; \
     rm -rf /var/lib/apt/lists/*
 COPY --from=mwader/static-ffmpeg:9.1 /ffmpeg /ffprobe /usr/local/bin/
 COPY --from=tools /out/ /usr/local/bin/
