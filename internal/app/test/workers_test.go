@@ -14,6 +14,7 @@ import (
 	"github.com/standards-lab/go-core/reactor"
 
 	"github.com/JaimeStill/capstone-bunrei/internal/app"
+	"github.com/JaimeStill/capstone-bunrei/internal/app/apptest"
 	"github.com/JaimeStill/capstone-bunrei/internal/config/configtest"
 )
 
@@ -32,7 +33,7 @@ func TestGraph_WorkersInTheReactorsAboveWhatTheyRun(t *testing.T) {
 		}
 	}
 
-	sys := buildAsRun(t, a)
+	sys := apptest.BuildAsRun(t, a)
 	for _, w := range workers {
 		for _, lower := range []graph.Ref{n.Schema, n.Pipelines, n.Runners, n.Jobs, n.WorkQueue, n.Runtime} {
 			if l, u := sys.LayerOf(lower), sys.LayerOf(w); l >= u {
@@ -66,7 +67,7 @@ func TestGraph_WorkWorkersRunTheConfiguredMembers(t *testing.T) {
 	*cfg.Jobs.Workers = 3
 	a := app.New(cfg, io.Discard)
 
-	if got := len(buildAsRun(t, a).Get(a.Nodes().WorkWorkers)); got != 3 {
+	if got := len(apptest.BuildAsRun(t, a).Get(a.Nodes().WorkWorkers)); got != 3 {
 		t.Errorf("work workers = %d members, want the jobs block's 3", got)
 	}
 }

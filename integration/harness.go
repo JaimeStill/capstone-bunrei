@@ -155,9 +155,6 @@ func Launch(t testing.TB, opts Options) *Service {
 	t.Helper()
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(processtest.FreePort(t)))
 	s := &Service{addr: addr, client: webtest.NewClient("http://" + addr)}
-	if opts.Gateway == nil {
-		opts.Gateway = Torii(t, Listing...)
-	}
 	stream := defaultWorkStream
 	for _, kv := range opts.Env {
 		if v, ok := strings.CutPrefix(kv, "BUNREI_NATS_QUEUE_STREAM="); ok {
@@ -165,7 +162,7 @@ func Launch(t testing.TB, opts Options) *Service {
 		}
 	}
 	purgeAtCleanup(t, stream)
-	s.Process = processtest.Launch(t, environment(opts, addr, t.TempDir())...)
+	s.Process = processtest.Launch(t, serviceEnvironment(t, opts, addr)...)
 	return s
 }
 
@@ -204,6 +201,24 @@ func (s *Service) Ready(t testing.TB) *Service {
 	t.Helper()
 	s.Await(t, "liveness", func() bool { return webtest.Live(s.URL()) })
 	return s
+}
+
+// Run runs the service once with opts on a reserved loopback port, as
+// [Launch] configures it, waits for it to exit, and returns its stdout,
+// stderr, and exit code apart: the shape of a case whose service is
+// expected to exit on its own.
+func Run(t testing.TB, opts Options) processtest.Result {
+	t.Helper()
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(processtest.FreePort(t)))
+	return processtest.Run(t, processtest.Cmd{Env: serviceEnvironment(t, opts, addr)})
+}
+
+func serviceEnvironment(t testing.TB, opts Options, addr string) []string {
+	t.Helper()
+	if opts.Gateway == nil {
+		opts.Gateway = Torii(t, Listing...)
+	}
+	return environment(opts, addr, t.TempDir())
 }
 
 func environment(opts Options, addr, workDir string) []string {

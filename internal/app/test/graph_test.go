@@ -11,46 +11,20 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-core/graph/graphtest"
 	"github.com/standards-lab/go-core/lifecycle"
-	"github.com/standards-lab/go-core/reactor"
 	"github.com/standards-lab/go-web-sdk"
 
 	"github.com/JaimeStill/capstone-bunrei/internal/app"
+	"github.com/JaimeStill/capstone-bunrei/internal/app/apptest"
 	"github.com/JaimeStill/capstone-bunrei/internal/config/configtest"
 )
 
 func TestGraph_NodesNamedByTheirFields(t *testing.T) {
 	a := app.New(configtest.Config(t), io.Discard)
 	graphtest.CheckNames(t, a.Nodes())
-}
-
-func runSet(a *app.App, extra ...graph.Ref) []graph.Ref {
-	return append(append(a.Roots(), a.Nodes().LifecycleConfig), extra...)
-}
-
-func buildAsRun(t *testing.T, a *app.App, extra ...graph.Ref) *graph.System {
-	t.Helper()
-	sys, err := a.Graph().Build(runSet(a, extra...)...)
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	return sys
-}
-
-func observeRun(t *testing.T, a *app.App) []graph.Ref {
-	t.Helper()
-	var ran []graph.Ref
-	a.Graph().Observe(func(r graph.Ref) { ran = append(ran, r) })
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if code := a.Run(ctx, io.Discard); code != 0 {
-		t.Fatalf("Run = %d, want 0", code)
-	}
-	return ran
 }
 
 func layerError(sys *graph.System, format string, args ...any) error {
@@ -71,9 +45,9 @@ func wantGuardFails(t *testing.T, err error, sys *graph.System, mention string) 
 
 func TestGraph_RootsBuildAsRun(t *testing.T) {
 	a := app.New(configtest.Config(t), io.Discard)
-	ran := observeRun(t, a)
+	ran := apptest.ObserveRun(t, a)
 
-	sys := buildAsRun(t, a)
+	sys := apptest.BuildAsRun(t, a)
 	for _, r := range ran {
 		if !sys.Has(r) {
 			t.Errorf("Run built %s, the root set's Build did not", r.Name())
@@ -110,7 +84,7 @@ func serverAlone(sys *graph.System, server graph.Ref) error {
 func TestGraph_ServerAloneInTopLayer(t *testing.T) {
 	t.Run("as defined", func(t *testing.T) {
 		a := app.New(configtest.Config(t), io.Discard)
-		if err := serverAlone(buildAsRun(t, a), a.Nodes().Server); err != nil {
+		if err := serverAlone(apptest.BuildAsRun(t, a), a.Nodes().Server); err != nil {
 			t.Error(err)
 		}
 	})
@@ -121,37 +95,28 @@ func TestGraph_ServerAloneInTopLayer(t *testing.T) {
 		above := a.Graph().Define("above", func(s *graph.Scope) (*web.Server, error) {
 			return s.Use(n.Server), nil
 		})
-		sys := buildAsRun(t, a, above)
+		sys := apptest.BuildAsRun(t, a, above)
 		wantGuardFails(t, serverAlone(sys, n.Server), sys, "above")
 	})
-}
-
-func fixtureReactor(a *app.App, name string, opts ...graph.Option) *graph.Node[*reactor.Reactor[time.Time]] {
-	opts = append([]graph.Option{graph.After(a.Nodes().Router)}, opts...)
-	return a.Graph().Define(name, func(*graph.Scope) (*reactor.Reactor[time.Time], error) {
-		return reactor.New(reactor.Every(time.Hour), func(context.Context, time.Time) error {
-			return nil
-		}, reactor.Options{}), nil
-	}, opts...)
 }
 
 func TestGraph_ServerAboveReactor(t *testing.T) {
 	t.Run("in the reactors group", func(t *testing.T) {
 		a := app.New(configtest.Config(t), io.Discard)
-		fixture := fixtureReactor(a, "fixture", graph.In(a.Nodes().Reactors))
+		fixture := apptest.FixtureReactor(a, "fixture", graph.In(a.Nodes().Reactors))
 
-		if !slices.Contains(observeRun(t, a), graph.Ref(fixture)) {
+		if !slices.Contains(apptest.ObserveRun(t, a), graph.Ref(fixture)) {
 			t.Fatalf("Run did not build the reactor %s", fixture.Name())
 		}
-		if err := serverAlone(buildAsRun(t, a), a.Nodes().Server); err != nil {
+		if err := serverAlone(apptest.BuildAsRun(t, a), a.Nodes().Server); err != nil {
 			t.Error(err)
 		}
 	})
 
 	t.Run("outside the reactors group", func(t *testing.T) {
 		a := app.New(configtest.Config(t), io.Discard)
-		stray := fixtureReactor(a, "stray", graph.After(a.Nodes().Sweeper))
-		sys := buildAsRun(t, a, stray)
+		stray := apptest.FixtureReactor(a, "stray", graph.After(a.Nodes().Sweeper))
+		sys := apptest.BuildAsRun(t, a, stray)
 		wantGuardFails(t, serverAlone(sys, a.Nodes().Server), sys, "stray")
 	})
 }
@@ -159,7 +124,7 @@ func TestGraph_ServerAboveReactor(t *testing.T) {
 func TestGraph_ReadinessChecks(t *testing.T) {
 	cfg := configtest.Config(t)
 	a := app.New(cfg, io.Discard)
-	sys := buildAsRun(t, a)
+	sys := apptest.BuildAsRun(t, a)
 
 	var got []string
 	for _, c := range lifecycle.New(sys, cfg.Config).Checks() {
@@ -173,7 +138,7 @@ func TestGraph_ReadinessChecks(t *testing.T) {
 
 func TestGraph_SchemaBetweenTheDatabaseAndTheServer(t *testing.T) {
 	a := app.New(configtest.Config(t), io.Discard)
-	sys := buildAsRun(t, a)
+	sys := apptest.BuildAsRun(t, a)
 	n := a.Nodes()
 
 	for _, r := range []graph.Ref{n.Database, n.Schema, n.Server} {
@@ -196,7 +161,7 @@ func TestGraph_SchemaBetweenTheDatabaseAndTheServer(t *testing.T) {
 
 func TestGraph_PipelinesBetweenTheSQLAndTheServer(t *testing.T) {
 	a := app.New(configtest.Config(t), io.Discard)
-	sys := buildAsRun(t, a)
+	sys := apptest.BuildAsRun(t, a)
 	n := a.Nodes()
 
 	for _, r := range []graph.Ref{n.SQL, n.Pipelines, n.Server} {
@@ -219,7 +184,7 @@ func TestGraph_PipelinesBetweenTheSQLAndTheServer(t *testing.T) {
 
 func TestGraph_StreamsBelowTheJobRoot(t *testing.T) {
 	a := app.New(configtest.Config(t), io.Discard)
-	sys := buildAsRun(t, a)
+	sys := apptest.BuildAsRun(t, a)
 	n := a.Nodes()
 
 	for _, r := range []graph.Ref{n.JobJournal, n.WorkQueue, n.Jobs, n.Server} {
@@ -250,7 +215,7 @@ func domainNodes(n app.Nodes) []graph.Ref {
 
 func TestGraph_DomainAboveTheSchema(t *testing.T) {
 	a := app.New(configtest.Config(t), io.Discard)
-	sys := buildAsRun(t, a)
+	sys := apptest.BuildAsRun(t, a)
 	n := a.Nodes()
 
 	domain := domainNodes(n)
@@ -283,7 +248,7 @@ func TestGraph_SweeperInTheReactorsAboveWhatItUses(t *testing.T) {
 		t.Errorf("a Build of %s does not hold %s; want it a member", n.Reactors.Name(), n.Sweeper.Name())
 	}
 
-	sys := buildAsRun(t, a)
+	sys := apptest.BuildAsRun(t, a)
 	for _, lower := range []graph.Ref{n.Database, n.SQL, n.Storage, n.Schema} {
 		if l, u := sys.LayerOf(lower), sys.LayerOf(n.Sweeper); l >= u {
 			t.Errorf("%s in layer %d, %s in layer %d; want %s below", lower.Name(), l, n.Sweeper.Name(), u, lower.Name())
@@ -296,7 +261,7 @@ func TestGraph_SweeperInTheReactorsAboveWhatItUses(t *testing.T) {
 
 func TestGraph_SweeperRegistersTheReclaimers(t *testing.T) {
 	a := app.New(configtest.Config(t), io.Discard)
-	sweeper := buildAsRun(t, a).Get(a.Nodes().Sweeper)
+	sweeper := apptest.BuildAsRun(t, a).Get(a.Nodes().Sweeper)
 
 	nudge := func(name string) (panicked bool) {
 		defer func() { panicked = recover() != nil }()
@@ -348,15 +313,15 @@ func rootDrops(a *app.App, roots []graph.Ref) error {
 func TestGraph_RootsDropOnlyTheEmptyReactors(t *testing.T) {
 	t.Run("as defined", func(t *testing.T) {
 		a := app.New(configtest.Config(t), io.Discard)
-		if err := rootDrops(a, runSet(a)); err != nil {
+		if err := rootDrops(a, apptest.RunSet(a)); err != nil {
 			t.Error(err)
 		}
 	})
 
 	t.Run("with a reactor", func(t *testing.T) {
 		a := app.New(configtest.Config(t), io.Discard)
-		fixtureReactor(a, "fixture", graph.In(a.Nodes().Reactors))
-		if err := rootDrops(a, runSet(a)); err != nil {
+		apptest.FixtureReactor(a, "fixture", graph.In(a.Nodes().Reactors))
+		if err := rootDrops(a, apptest.RunSet(a)); err != nil {
 			t.Error(err)
 		}
 	})
@@ -365,7 +330,7 @@ func TestGraph_RootsDropOnlyTheEmptyReactors(t *testing.T) {
 		a := app.New(configtest.Config(t), io.Discard)
 		unbuilt := a.Graph().Value("unbuilt", 0)
 		orderer := a.Graph().Value("orderer", 0, graph.After(unbuilt))
-		roots := runSet(a, orderer)
+		roots := apptest.RunSet(a, orderer)
 		sys, err := a.Graph().Build(roots...)
 		if err != nil {
 			t.Fatalf("Build: %v", err)

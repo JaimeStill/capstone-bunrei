@@ -34,7 +34,7 @@ func inDir(t *testing.T, files map[string]string) {
 func loadDevelopment(t *testing.T) (*config.Config, error) {
 	t.Helper()
 	t.Setenv("BUNREI_ENV", "local")
-	return libconfig.Load[config.Config](libconfig.Options{Dir: "../..", SecretsName: "secrets.example.json", EnvVar: "BUNREI_ENV"})
+	return libconfig.Load[config.Config](libconfig.Options{Dir: "../../..", SecretsName: "secrets.example.json", EnvVar: "BUNREI_ENV"})
 }
 
 func TestLoad_ShutdownTimeoutIsTopLevelKey(t *testing.T) {

@@ -20,6 +20,7 @@ import (
 	"github.com/standards-lab/go-core/graph"
 
 	"github.com/JaimeStill/capstone-bunrei/internal/app"
+	"github.com/JaimeStill/capstone-bunrei/internal/app/apptest"
 	"github.com/JaimeStill/capstone-bunrei/internal/config"
 	"github.com/JaimeStill/capstone-bunrei/internal/config/configtest"
 	"github.com/JaimeStill/capstone-bunrei/runners"
@@ -46,7 +47,7 @@ func TestRun_RefusesAMissingWorkDir(t *testing.T) {
 
 func TestGraph_RunnersAboveThePipelines(t *testing.T) {
 	a := app.New(configtest.Config(t), io.Discard)
-	sys := buildAsRun(t, a)
+	sys := apptest.BuildAsRun(t, a)
 	n := a.Nodes()
 
 	for _, r := range []graph.Ref{n.SQL, n.Content, n.Pipelines, n.Runners} {

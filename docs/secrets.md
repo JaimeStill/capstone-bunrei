@@ -27,7 +27,7 @@ configured dimensions. With `AI_GATEWAY_TOKEN` unset, it skips. A gateway that r
 listing's status, such as `401 Unauthorized`. The check vets and lints the test under its tag
 but never runs it, and no CI job runs it.
 
-`mise run check` runs [`scripts/lint-secrets.sh`](../scripts/lint-secrets.sh), which reads the file
+`mise run check` runs [`scripts/check/secrets.sh`](../scripts/check/secrets.sh), which reads the file
 without a key and refuses a secret with no description, an age-provider value that is not age
 ciphertext, a tracked file holding an age secret key, and a `fnox.local.toml` or
 `.fnox.local.toml` that git doesn't ignore or that is tracked. It needs git, jq, and the pinned

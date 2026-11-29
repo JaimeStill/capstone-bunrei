@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# lint-secrets checks the repository's fnox configuration without a decryption key: every secret
-# in a tracked fnox.toml has a description, every age-provider value is age ciphertext, no tracked
-# file holds an age secret key, and git ignores and doesn't track fnox.local.toml or
-# .fnox.local.toml. It needs git, jq, and mise's pinned mikefarah yq, reads no network, writes
-# nothing, and exits non-zero on any failure.
+# The check's secrets step checks the repository's fnox configuration without a decryption key:
+# every secret in a tracked fnox.toml has a description, every age-provider value is age
+# ciphertext, no tracked file holds an age secret key, and git ignores and doesn't track
+# fnox.local.toml or .fnox.local.toml. It needs git, jq, and mise's pinned mikefarah yq, reads no
+# network, writes nothing, and exits non-zero on any failure.
 # See architecture/principles/development-secrets.md
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit
