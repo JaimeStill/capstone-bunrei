@@ -58,14 +58,12 @@ of profiles. Each profile has:
 
 A stage's prompt is its instructions, a blank line, and its specification; an empty part is left
 out with its blank line, and both empty send no prompt. docinfer receives the composed prompt.
-A [prompt override](prompt-overrides.md) replaces only the instructions: an active
-override's instructions take the default's place, and the stage's configured specification still
-follows them. The vision `prompt` can't be empty, since docinfer's validation of the settings
-refuses it.
+An active [prompt override](prompt-overrides.md) replaces only the instructions, and the stage's
+configured specification still follows them. The vision `prompt` can't be empty, since docinfer's
+validation of the settings refuses it.
 
-`config.json`'s `standard@v1` names no specification, so it sends the prompts it sent before
-specifications existed, byte for byte: its vision `prompt` as the vision prompt, and no
-transcription prompt.
+`config.json`'s `standard@v1` names no specification, so it sends its vision `prompt` unchanged,
+byte for byte, as the vision prompt, and sends no transcription prompt.
 
 Startup refuses a versioned name two profiles share, a profile whose endpoint or tokenizer is not
 one of the gateway's aliases, and a specification for a stage the profile's settings don't run.

@@ -19,16 +19,20 @@ client's [package documentation](../client/doc.go) lists each method:
 
 An override names a versioned profile and a stage the profile runs, and its name is unique
 within them. A Command's body holds at most 1 MiB. At most one override of a profile and stage is
-active: activating one deactivates the one active before it. Deactivating or deleting the active
-override sends the default again.
+active: activating one deactivates the one active before it. An update that moves an active
+override to another profile or stage leaves it inactive. Deactivating, deleting, or moving the
+active override sends the default again.
 
 ## Resolution at attempt start
 
-Each attempt resolves its prompts at its start: it reads each stage's active override, marks it
-used, and runs on those prompts to its end, so a change reaches only the attempts that start
-after it. Every replica resolves on its own, with no notification, through the
-[`runners`](../runners/doc.go) package's Resolver, which reuses the profile's current runner when
-the prompts are its own and builds a new pipeline when they aren't.
+Each attempt resolves its prompts at its start and runs on them to its end, so a change reaches
+only the attempts that start after it. In one repeatable-read transaction, the attempt reads each
+stage's active override and marks it used. When a concurrent activation changes an override the
+transaction reads, the transaction runs again over the committed change, so the attempt runs the
+overrides active before or after the activation, never a mix. Every replica resolves on its own,
+with no notification, through the [`runners`](../runners/doc.go) package's Resolver, which
+reuses the profile's current runner when the prompts are its own and builds a new pipeline when
+they aren't.
 
 Once an attempt has used an override, the override no longer changes: Update and Delete refuse
 it with `prompt-override-used`, a 409. It can still be activated and deactivated.
