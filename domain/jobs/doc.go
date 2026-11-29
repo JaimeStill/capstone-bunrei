@@ -30,8 +30,8 @@
 // cancellation is requested, or else to append started, carrying the resolved Profile. A started
 // attempt runs the staged input through the resolved runner, keeping it to its end whatever later
 // attempts resolve, resuming after the job's last checkpoint, appends the event of each update the
-// run yields but a Progress, part, output, warning, inference, batch, or checkpoint, and ends with
-// completed, whose manifest counts every attempt's batches and carries the attempt's Done. An
+// run yields, a part, an output, a warning, an inference, a batch, or a checkpoint, none for a
+// Progress, and ends with completed, whose manifest counts every attempt's batches and carries the attempt's Done. An
 // attempt that ends otherwise returns its error, permanent when docinfer.Permanent recognizes it or
 // the input is missing, and appends attempt.failed first when the job has deliveries left.
 //
