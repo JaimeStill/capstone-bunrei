@@ -36,15 +36,12 @@ const (
 	defaultWorkStream       = "BUNREI_WORK"
 )
 
-// Excluded is every docproc route the harness's service excludes, each a
-// route whose tools the CI host lacks: every route but text, which needs no
-// tool, and nested, whose docproc-mail is a pinned mise tool.
-var Excluded = []string{"document", "office", "vision-converted", "vision", "onenote", "archive", "audio", "video"}
+const excluded = "document,office,vision-converted,vision,onenote,archive,audio,video"
 
 func jobs(workDir string) []string {
 	return []string{
 		"BUNREI_JOBS_WORK_DIR=" + workDir,
-		"BUNREI_JOBS_EXCLUDE=" + strings.Join(Excluded, ","),
+		"BUNREI_JOBS_EXCLUDE=" + excluded,
 	}
 }
 
@@ -158,12 +155,14 @@ func Start(t testing.TB, opts Options) *Service {
 }
 
 // Launch runs the service with opts on a reserved loopback port, its jobs'
-// work_dir a temporary directory of the test's own and its excluded routes
-// the Excluded, and returns without waiting, so a test can start several processes at once; Ready
-// waits for one. Once the process has stopped, at the test's cleanup, it
-// purges the process's work queue stream, BUNREI_WORK or the one
-// BUNREI_NATS_QUEUE_STREAM in opts.Env names, so no job a test leaves runs
-// in a later test's process.
+// work_dir a temporary directory of the test's own, and its excluded routes
+// every docproc route whose tools the CI host lacks: every route but text,
+// which needs no tool, and nested, whose docproc-mail is a pinned mise
+// tool. It returns without waiting, so a test can start several processes
+// at once; Ready waits for one. Once the process has stopped, at the test's
+// cleanup, it purges the process's work queue stream, BUNREI_WORK or the
+// one BUNREI_NATS_QUEUE_STREAM in opts.Env names, so no job a test leaves
+// runs in a later test's process.
 func Launch(t testing.TB, opts Options) *Service {
 	t.Helper()
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(processtest.FreePort(t)))
@@ -296,11 +295,12 @@ func Database(t testing.TB) *sql.DB {
 // module root's base file with the harness's variables pointing it at the
 // compose stack, its gateway aliases at a Torii answering the Listing, and
 // its jobs' work_dir at a temporary directory of the test's own and its
-// excluded routes at the Excluded, and returns the App described over it, unbuilt, so a test can Build and drive
-// a node no route reaches, such as the content store or the job root.
-// It sets the variables and the working directory for the test's duration,
-// so a test that calls it cannot run in parallel, and purges the work
-// queue stream at the test's cleanup, as Launch does.
+// excluded routes at Launch's, and returns the App described over it,
+// unbuilt, so a test can Build and drive a node no route reaches, such as
+// the content store or the job root. It sets the variables and the working
+// directory for the test's duration, so a test that calls it cannot run in
+// parallel, and purges the work queue stream at the test's cleanup, as
+// Launch does.
 func Compose(t *testing.T) *app.App {
 	t.Helper()
 	t.Chdir("..")
