@@ -1,0 +1,383 @@
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"time"
+
+	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/docinfer/job"
+	"github.com/standards-lab/docproc/dispatch"
+	"github.com/standards-lab/go-core/event"
+	"github.com/standards-lab/go-messaging"
+
+	"github.com/JaimeStill/capstone-bunrei/client"
+)
+
+var (
+	errNoDone     = errors.New("the run ended without its Done")
+	errFenced     = errors.New("the attempt is fenced")
+	errCancelled  = fmt.Errorf("the job's cancellation is requested: %w", errFenced)
+	errSuperseded = fmt.Errorf("a newer attempt started the job: %w", errFenced)
+	errUnfenced   = errors.New("the attempt is not fenced")
+
+	errNoDeadLetter = errors.New("the delivery carries no dead letter")
+)
+
+// Runners is the lookup of a replica's docinfer job runners, one per processing profile it
+// serves.
+type Runners interface {
+	// Runner returns the runner of the profile name names, a versioned profile name, and whether
+	// the replica holds one.
+	Runner(name string) (*job.Runner, bool)
+}
+
+// Profiles is the lookup of the processing profiles' resolved docinfer Profiles.
+type Profiles interface {
+	// Profile returns the resolved docinfer Profile of the profile name names, a versioned
+	// profile name, and whether there is one.
+	Profile(name string) (docinfer.Profile, bool)
+}
+
+// Inputs is the store a job's input is staged in by its SHA-256.
+type Inputs interface {
+	// Open opens the content whose SHA-256 is sha256; a miss matches fs.ErrNotExist.
+	Open(ctx context.Context, sha256 string) (io.ReadCloser, error)
+}
+
+// WorkerConfig is what [NewWorker] builds a [Worker] from.
+type WorkerConfig struct {
+	// Runners is the replica's runner of each profile it serves.
+	Runners Runners
+	// Profiles is each profile's resolved docinfer Profile, which started carries.
+	Profiles Profiles
+	// Inputs is the store the job's input is staged in.
+	Inputs Inputs
+	// Worker is the work queue's worker group the Worker handles deliveries of: its Final marks a
+	// job's last delivery, and its AckWait, as Normalize defaults it, bounds the append of
+	// attempt.failed once a delivery's context has ended.
+	Worker messaging.Worker
+	// Replica is the host name started carries.
+	Replica string
+}
+
+// Worker is the work queue's handler: it runs each delivered job through its profile's docinfer
+// job runner, and records the attempt on the job's subject through the job root.
+type Worker struct {
+	root  *Service
+	cfg   WorkerConfig
+	bound time.Duration
+}
+
+// NewWorker constructs the work queue's handler over root, the job root, and cfg. Construction
+// performs no I/O. A nil root, Runners, Profiles, or Inputs is a wiring defect and panics.
+func NewWorker(root *Service, cfg WorkerConfig) *Worker {
+	switch {
+	case root == nil:
+		panic("jobs: NewWorker: nil job root")
+	case cfg.Runners == nil:
+		panic("jobs: NewWorker: nil Runners")
+	case cfg.Profiles == nil:
+		panic("jobs: NewWorker: nil Profiles")
+	case cfg.Inputs == nil:
+		panic("jobs: NewWorker: nil Inputs")
+	}
+	return &Worker{root: root, cfg: cfg, bound: cfg.Worker.Normalize().AckWait}
+}
+
+type attempt struct {
+	job     Job
+	number  int
+	index   int
+	started string
+	seq     uint64
+	runner  *job.Runner
+	final   bool
+}
+
+// Handle runs the delivery of work, the function go-messaging's Runtime.Work hands each job of the
+// work queue, and returns its outcome: nil acknowledges the job, an error marked by
+// event.Permanent dead-letters it, and any other error redelivers it, or on the job's last
+// delivery dead-letters it.
+//
+// Handle first decides from the job as folded, in one guarded append:
+//
+//   - a job that has ended is acknowledged, and nothing is appended;
+//   - a job whose cancellation is requested gets cancelled, caused by its cancel_requested, and is
+//     acknowledged without starting;
+//   - a job whose profile the replica has no runner or no resolved Profile for fails the attempt
+//     with ErrUnserved, as transient, and nothing is appended;
+//   - any other job gets started, caused by its queued: the delivery's attempt, the Replica, and
+//     the profile's resolved Profile.
+//
+// A job with no events, or whose ID is no UUID, is refused as permanent.
+//
+// The attempt then runs the job's input, opened from Inputs by its SHA-256, through the profile's
+// runner, After at the job's last checkpoint, the queued event's three extracts, and Final when
+// the delivery is the worker's last. Each checkpoint the run yields appends checkpoint, caused by
+// the attempt's started; the run's other updates append nothing. Its Done appends completed,
+// caused by the started, whose Manifest is the job's Results with the attempt's entry carrying
+// the Done, and acknowledges the job.
+//
+// While the run lasts, the attempt follows the job's subject, headers only, from its started, and
+// is fenced by what lands there: a cancel_requested ends the run, appends cancelled, caused by the
+// cancel_requested, and acknowledges the job; a newer started, another attempt's, ends the run,
+// appends nothing, and acknowledges the job. Each append the attempt makes, a checkpoint,
+// completed, or attempt.failed, decides from the job as stored, and so again when another write
+// landed first: a job whose cancellation is requested gets cancelled in its place, and a job a
+// newer attempt started gets nothing, each fenced the same way. A follow that ends on its own
+// ends neither the run nor the attempt, which then learns of a lost stream at its next append.
+//
+// An attempt that ends without completing, unfenced, returns its error. An error docinfer.Permanent
+// recognizes, or ErrInputMissing, returns as permanent, and an append that finds the job ended
+// acknowledges it. Any other error, a full disk under the dispatcher's working directory and the
+// delivery's context ending included, appends attempt.failed with the attempt and the error,
+// caused by the started, and returns the error as transient; on the job's last delivery it
+// appends nothing, since the dead letter ends the job. attempt.failed is appended under a context
+// detached from the delivery's, bounded by the worker's AckWait.
+func (w *Worker) Handle(ctx context.Context, work Work) error {
+	a, run, err := w.start(ctx, work.Job)
+	switch {
+	case errors.Is(err, ErrEnded):
+		return nil
+	case errors.Is(err, ErrNotFound), errors.Is(err, ErrInvalidID):
+		return event.Permanent(err)
+	case err != nil:
+		return err
+	case !run:
+		return nil
+	}
+	runCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	followCtx, unfollow := context.WithCancel(runCtx)
+	followed := make(chan struct{})
+	go func() {
+		defer close(followed)
+		w.follow(followCtx, a, stop)
+	}()
+	done, err := w.run(runCtx, a)
+	unfollow()
+	<-followed
+	if errors.Is(context.Cause(runCtx), errFenced) {
+		err = errors.Join(err, context.Cause(runCtx))
+	}
+	return w.end(ctx, a, done, err)
+}
+
+func (w *Worker) follow(ctx context.Context, a attempt, stop context.CancelCauseFunc) {
+	for entry, err := range w.root.follow(ctx, a.job.ID, a.seq) {
+		if err != nil {
+			return
+		}
+		switch entry.Event.Type {
+		case TypeCancelRequested:
+			stop(errCancelled)
+			return
+		case TypeStarted:
+			stop(errSuperseded)
+			return
+		}
+	}
+}
+
+func (w *Worker) start(ctx context.Context, id string) (attempt, bool, error) {
+	a := attempt{number: messaging.Attempt(ctx), final: w.cfg.Worker.Final(ctx)}
+	appended, err := w.root.Append(ctx, id, func(j Job) (event.Event, error) {
+		switch {
+		case j.Sequence == 0:
+			return event.Event{}, fmt.Errorf("job %s: %w", id, ErrNotFound)
+		case j.CancelRequested:
+			return event.Event{Type: TypeCancelled, Extensions: map[string]string{ExtCausation: j.cancelRequest}}, nil
+		}
+		runner, ok := w.cfg.Runners.Runner(j.Profile)
+		profile, resolved := w.cfg.Profiles.Profile(j.Profile)
+		if !ok || !resolved {
+			return event.Event{}, fmt.Errorf("job %s, profile %q: %w", id, j.Profile, ErrUnserved)
+		}
+		a.runner = runner
+		data, err := json.Marshal(client.Started{Attempt: a.number, Replica: w.cfg.Replica, Profile: profile})
+		if err != nil {
+			return event.Event{}, fmt.Errorf("job %s: started: %w", id, err)
+		}
+		return event.Event{Type: TypeStarted, Data: data, Extensions: map[string]string{ExtCausation: j.queuedEvent}}, nil
+	})
+	if err != nil {
+		return attempt{}, false, err
+	}
+	if appended.Event.Type != TypeStarted {
+		return attempt{}, false, nil
+	}
+	a.job, a.started, a.seq, a.index = appended.Job, appended.Event.ID, appended.Sequence, len(appended.Job.Attempts)-1
+	return a, true, nil
+}
+
+func (w *Worker) run(ctx context.Context, a attempt) (*job.Done, error) {
+	q := a.job.queued
+	r, err := w.cfg.Inputs.Open(ctx, q.SHA256)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("job %s, input %s: %w: %w", a.job.ID, q.SHA256, ErrInputMissing, err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("job %s, input %s: %w", a.job.ID, q.SHA256, err)
+	}
+	defer func() { _ = r.Close() }()
+	in := dispatch.Input{Reader: r, SHA256: q.SHA256, Name: q.Name, MIME: q.MediaType, After: a.job.Checkpoint}
+	opts := docinfer.Options{Extract: q.Extract, Document: q.Document, Timeline: q.Timeline, Final: a.final}
+	for u, err := range a.runner.Run(ctx, in, opts) {
+		switch {
+		case err != nil:
+			return nil, fmt.Errorf("job %s: %w", a.job.ID, err)
+		case u.Checkpoint != nil:
+			if err := w.append(ctx, a, TypeCheckpoint, u.Checkpoint); err != nil {
+				return nil, err
+			}
+		case u.Done != nil:
+			return u.Done, nil
+		}
+	}
+	return nil, fmt.Errorf("job %s: %w", a.job.ID, errNoDone)
+}
+
+func (w *Worker) end(ctx context.Context, a attempt, done *job.Done, err error) error {
+	if err == nil {
+		if err = w.complete(ctx, a, done); err == nil {
+			return nil
+		}
+	}
+	switch {
+	case errors.Is(err, ErrEnded):
+		return nil
+	case errors.Is(err, errFenced):
+		return w.fence(ctx, a)
+	case docinfer.Permanent(err), errors.Is(err, ErrInputMissing):
+		return event.Permanent(err)
+	case a.final:
+		return err
+	}
+	failCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), w.bound)
+	defer cancel()
+	ferr := w.append(failCtx, a, TypeAttemptFailed, client.AttemptFailed{Attempt: a.number, Error: err.Error()})
+	switch {
+	case errors.Is(ferr, errFenced):
+		return w.fence(failCtx, a)
+	case ferr != nil && !errors.Is(ferr, ErrEnded):
+		return errors.Join(err, ferr)
+	}
+	return err
+}
+
+func (w *Worker) fence(ctx context.Context, a attempt) error {
+	_, err := w.root.Append(ctx, a.job.ID, a.guard(func(Job) (event.Event, error) {
+		return event.Event{}, fmt.Errorf("job %s: %w", a.job.ID, errUnfenced)
+	}))
+	if err == nil || errors.Is(err, errSuperseded) || errors.Is(err, ErrEnded) {
+		return nil
+	}
+	return err
+}
+
+func (w *Worker) complete(ctx context.Context, a attempt, done *job.Done) error {
+	return w.guarded(ctx, a, func(j Job) (event.Event, error) {
+		m := j.Results()
+		m.Attempts[a.index].Done = done
+		return a.event(TypeCompleted, m)
+	})
+}
+
+func (w *Worker) append(ctx context.Context, a attempt, typ string, v any) error {
+	return w.guarded(ctx, a, func(Job) (event.Event, error) { return a.event(typ, v) })
+}
+
+func (w *Worker) guarded(ctx context.Context, a attempt, decide Decide) error {
+	appended, err := w.root.Append(ctx, a.job.ID, a.guard(decide))
+	if err == nil && appended.Event.Type == TypeCancelled {
+		return fmt.Errorf("job %s: %w", a.job.ID, errCancelled)
+	}
+	return err
+}
+
+func (a attempt) guard(decide Decide) Decide {
+	return func(j Job) (event.Event, error) {
+		switch {
+		case len(j.Attempts)-1 != a.index:
+			return event.Event{}, fmt.Errorf("job %s: %w", a.job.ID, errSuperseded)
+		case j.CancelRequested:
+			return event.Event{Type: TypeCancelled, Extensions: map[string]string{ExtCausation: j.cancelRequest}}, nil
+		}
+		return decide(j)
+	}
+}
+
+func (a attempt) event(typ string, v any) (event.Event, error) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return event.Event{}, fmt.Errorf("job %s: %s: %w", a.job.ID, typ, err)
+	}
+	return event.Event{Type: typ, Data: data, Extensions: map[string]string{ExtCausation: a.started}}, nil
+}
+
+const noOutcome = "the job's last attempt ended with no outcome"
+
+// DeadLetters is the dead-letter queue's handler: it ends each job the work queue dead-lettered,
+// appending failed on the job's subject through the job root.
+type DeadLetters struct {
+	root *Service
+}
+
+// NewDeadLetters constructs the dead-letter queue's handler over root, the job root.
+// Construction performs no I/O. A nil root is a wiring defect and panics.
+func NewDeadLetters(root *Service) *DeadLetters {
+	if root == nil {
+		panic("jobs: NewDeadLetters: nil job root")
+	}
+	return &DeadLetters{root: root}
+}
+
+// Handle ends the job of the dead letter work, the function go-messaging's Runtime.Work hands each
+// dead letter of the dead-letter worker group, and returns its outcome as [Worker.Handle] does.
+//
+// Handle appends failed, in one guarded append, with the attempt count and the last error of the
+// dead letter's headers, as messaging.DeadLetterOf reads them; a last attempt that ended with no
+// outcome gives the error "the job's last attempt ended with no outcome". failed is caused by the
+// job's last started, and carries no causationid when the job never started. A job that has
+// ended is acknowledged, and nothing is appended.
+//
+// A delivery whose context carries no dead letter, and a job with no events or whose ID is no
+// UUID, is refused as permanent. Any other error, the journal's included, returns as transient,
+// so the dead letter is redelivered under the dead-letter worker group's policy, and on its last
+// delivery is dead-lettered onto the group's DeadLetter.
+func (d *DeadLetters) Handle(ctx context.Context, work Work) error {
+	letter, ok := messaging.DeadLetterOf(ctx)
+	if !ok {
+		return event.Permanent(fmt.Errorf("job %s: %w", work.Job, errNoDeadLetter))
+	}
+	failed := client.Failed{Attempt: letter.Attempts, Error: letter.Err}
+	if !letter.Errored {
+		failed.Error = noOutcome
+	}
+	data, err := json.Marshal(failed)
+	if err != nil {
+		return fmt.Errorf("job %s: failed: %w", work.Job, err)
+	}
+	_, err = d.root.Append(ctx, work.Job, func(j Job) (event.Event, error) {
+		if j.Sequence == 0 {
+			return event.Event{}, fmt.Errorf("job %s: %w", work.Job, ErrNotFound)
+		}
+		e := event.Event{Type: TypeFailed, Data: data}
+		if j.startedEvent != "" {
+			e.Extensions = map[string]string{ExtCausation: j.startedEvent}
+		}
+		return e, nil
+	})
+	switch {
+	case errors.Is(err, ErrEnded):
+		return nil
+	case errors.Is(err, ErrNotFound), errors.Is(err, ErrInvalidID):
+		return event.Permanent(err)
+	}
+	return err
+}

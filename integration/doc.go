@@ -31,6 +31,9 @@
 //     node no route reaches.
 //   - [Start] runs the service on a reserved port and returns once it is
 //     live; [Launch] returns without waiting, and [Service.Ready] waits.
+//     Each process runs the service's workers on the work queue, so Launch
+//     and [Compose] purge the work queue stream at the test's cleanup, and
+//     no job one test leaves runs in a later test's process.
 //   - [Service] is one running process: [Service.Addr], [Service.URL], and
 //     [Service.Client] reach it, and the embedded processtest.Process
 //     stops it and reads its output and exit code.

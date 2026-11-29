@@ -7,16 +7,16 @@ require (
 	github.com/nats-io/nats.go v1.56.0
 	github.com/standards-lab/docinfer v0.7.0
 	github.com/standards-lab/docinfer/postgres v0.1.5
-	github.com/standards-lab/docproc v0.10.0
-	github.com/standards-lab/docproc/postgres v0.1.8
-	github.com/standards-lab/docproc/storage v0.1.8
+	github.com/standards-lab/docproc v0.11.0
+	github.com/standards-lab/docproc/postgres v0.1.9
+	github.com/standards-lab/docproc/storage v0.1.9
 	github.com/standards-lab/go-ai v0.6.0
 	github.com/standards-lab/go-core v0.14.0
 	github.com/standards-lab/go-database v0.13.0
 	github.com/standards-lab/go-database/postgres v0.7.0
-	github.com/standards-lab/go-messaging v0.6.0
-	github.com/standards-lab/go-messaging/nats v0.6.0
-	github.com/standards-lab/go-messaging/postgres v0.5.0
+	github.com/standards-lab/go-messaging v0.7.0
+	github.com/standards-lab/go-messaging/nats v0.7.0
+	github.com/standards-lab/go-messaging/postgres v0.6.0
 	github.com/standards-lab/go-storage v0.8.0
 	github.com/standards-lab/go-storage/s3 v0.3.0
 	github.com/standards-lab/go-web-sdk v0.20.0

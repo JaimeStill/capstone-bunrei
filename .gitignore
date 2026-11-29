@@ -15,3 +15,4 @@ tmp/
 # marathon
 .claude/plans/
 .claude/briefs/
+.agent/state/

@@ -14,6 +14,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-core/graph"
+	"github.com/standards-lab/go-core/process/processtest"
 	"github.com/standards-lab/go-messaging"
 	"github.com/standards-lab/go-web-sdk/webtest"
 
@@ -227,29 +228,32 @@ func TestJobs_OtherJobsLeaveTheJobSequence(t *testing.T) {
 }
 
 func TestJobs_GetJobAndCancelJobOverHTTP(t *testing.T) {
-	s := integration.Start(t, integration.Options{})
+	s := integration.Start(t, gatewayOf(stalled(t)))
 	c := s.Client()
 	js := jetStream(t)
 
 	j := webtest.Decode[client.Job](t, c.Post(t, "/api/jobs", submitRequest()), http.StatusAccepted)
-	got := webtest.Decode[client.Job](t, c.Get(t, "/api/jobs/"+j.ID), http.StatusOK)
-	if got != j || got.State != client.StateQueued {
-		t.Errorf("GetJob = %+v, want the submitted job %+v, queued", got, j)
+	got := awaitState(t, c, j.ID, client.StateRunning)
+	if !sameJob(got, j) || got.Attempt != 1 {
+		t.Errorf("GetJob = %+v, want the submitted job %+v running its first attempt", got, j)
 	}
 
 	resp := c.Post(t, "/api/jobs/"+j.ID+"/cancel", nil).Expect(t, http.StatusAccepted)
 	if loc := resp.Header.Get("Location"); loc != "/api/jobs/"+j.ID {
 		t.Errorf("Location = %q, want /api/jobs/%s", loc, j.ID)
 	}
-	got = webtest.Decode[client.Job](t, c.Get(t, "/api/jobs/"+j.ID), http.StatusOK)
-	if got.State != client.StateCancelled || got.Sequence != 3 {
-		t.Errorf("GetJob after CancelJob = %+v, want cancelled at sequence 3", got)
+	got = awaitState(t, c, j.ID, client.StateCancelled)
+	if got.Sequence != 4 {
+		t.Errorf("GetJob after CancelJob = %+v, want cancelled at sequence 4", got)
 	}
 	events := jobEvents(t, js, j.ID)
-	if len(events) != 3 || events[1].Type != jobs.TypeCancelRequested || events[2].Type != jobs.TypeCancelled ||
-		events[2].Extensions[jobs.ExtCausation] != events[1].ID {
-		t.Errorf("BUNREI_JOBS holds %+v, want queued, cancel_requested, and cancelled caused by it", events)
+	if len(events) != 4 || events[1].Type != jobs.TypeStarted || events[2].Type != jobs.TypeCancelRequested ||
+		events[3].Type != jobs.TypeCancelled || events[3].Extensions[jobs.ExtCausation] != events[2].ID {
+		t.Errorf("BUNREI_JOBS holds %+v, want queued, started, cancel_requested, and cancelled caused by it", events)
 	}
+	processtest.WaitFor(t, "the cancelled job's work message acknowledged", func() bool {
+		return len(workMessages(t, js, j.ID)) == 0
+	})
 
 	if code := s.Stop(t); code != 0 {
 		t.Fatalf("exit = %d, want 0:\n%s", code, s.Output())

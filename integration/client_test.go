@@ -18,6 +18,7 @@ import (
 	"uuid"
 
 	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/go-core/process/processtest"
 
 	"github.com/JaimeStill/capstone-bunrei/client"
 	"github.com/JaimeStill/capstone-bunrei/integration"
@@ -42,7 +43,7 @@ func wantProblem(t *testing.T, what string, err error, sentinel *client.Problem)
 }
 
 func TestClient_SubmitGetJobAndCancelJob(t *testing.T) {
-	s := integration.Start(t, integration.Options{})
+	s := integration.Start(t, gatewayOf(stalled(t)))
 	c := protocol(t, s, http.DefaultTransport)
 	ctx := context.Background()
 	req := submitRequest()
@@ -55,11 +56,11 @@ func TestClient_SubmitGetJobAndCancelJob(t *testing.T) {
 	if j.State != client.StateQueued || j.SHA256 != hex.EncodeToString(raw[:]) || j.Size != int64(len(req.Content)) || j.Name != req.Name {
 		t.Errorf("Submit = %+v, want the job queued over the request's content", j)
 	}
-	if again, err := c.Submit(ctx, req); err != nil || again != j {
-		t.Errorf("the identical retry = %+v, %v; want the first job %+v", again, err, j)
+	if again, err := c.Submit(ctx, req); err != nil || !sameJob(again, j) || !pending(again) {
+		t.Errorf("the identical retry = %+v, %v; want the first job %+v, queued or running", again, err, j)
 	}
-	if got, err := c.GetJob(ctx, j.ID); err != nil || got != j {
-		t.Errorf("GetJob = %+v, %v; want %+v", got, err, j)
+	if got, err := c.GetJob(ctx, j.ID); err != nil || !sameJob(got, j) || !pending(got) {
+		t.Errorf("GetJob = %+v, %v; want %+v, queued or running", got, err, j)
 	}
 
 	conflict := req
@@ -95,9 +96,10 @@ func TestClient_SubmitGetJobAndCancelJob(t *testing.T) {
 	if err := c.CancelJob(ctx, j.ID); err != nil {
 		t.Fatalf("CancelJob: %v", err)
 	}
-	if got, err := c.GetJob(ctx, j.ID); err != nil || got.State != client.StateCancelled {
-		t.Errorf("GetJob after CancelJob = %+v, %v; want it cancelled", got, err)
-	}
+	processtest.WaitFor(t, "the job cancelled", func() bool {
+		got, err := c.GetJob(ctx, j.ID)
+		return err == nil && got.State == client.StateCancelled
+	})
 	wantProblem(t, "a second CancelJob", c.CancelJob(ctx, j.ID), client.ErrJobEnded)
 
 	if code := s.Stop(t); code != 0 {
@@ -144,7 +146,7 @@ func TestClient_GetOutputStreamsStoredContent(t *testing.T) {
 }
 
 func TestClient_UploadResumedThenCompleteUpload(t *testing.T) {
-	s := integration.Start(t, integration.Options{Env: []string{
+	s := integration.Start(t, integration.Options{Gateway: stalled(t).Endpoint, Env: []string{
 		servedProfiles(t, configtest.Profile("standard", 1), configtest.Profile("standard", 2)),
 	}})
 	ctx := context.Background()
@@ -176,11 +178,11 @@ func TestClient_UploadResumedThenCompleteUpload(t *testing.T) {
 	if j.State != client.StateQueued || j.SHA256 != hex.EncodeToString(raw[:]) || j.Size != int64(len(file)) || j.Name != "scan.pdf" {
 		t.Errorf("CompleteUpload = %+v, want the job queued over the uploaded file", j)
 	}
-	if again, err := c.CompleteUpload(ctx, req); err != nil || again != j {
-		t.Errorf("the repeat = %+v, %v; want the first job %+v", again, err, j)
+	if again, err := c.CompleteUpload(ctx, req); err != nil || !sameJob(again, j) || !pending(again) {
+		t.Errorf("the repeat = %+v, %v; want the first job %+v, queued or running", again, err, j)
 	}
-	if got, err := c.GetJob(ctx, j.ID); err != nil || got != j {
-		t.Errorf("GetJob = %+v, %v; want %+v", got, err, j)
+	if got, err := c.GetJob(ctx, j.ID); err != nil || !sameJob(got, j) || !pending(got) {
+		t.Errorf("GetJob = %+v, %v; want %+v, queued or running", got, err, j)
 	}
 
 	unprofiled := req
@@ -209,7 +211,7 @@ func TestClient_UploadResumedThenCompleteUpload(t *testing.T) {
 }
 
 func TestClient_ConcurrentSubmitsOfOneIDYieldOneJob(t *testing.T) {
-	s := integration.Start(t, integration.Options{})
+	s := integration.Start(t, gatewayOf(stalled(t)))
 	c := protocol(t, s, http.DefaultTransport)
 	ctx := context.Background()
 	req := submitRequest()
@@ -225,16 +227,16 @@ func TestClient_ConcurrentSubmitsOfOneIDYieldOneJob(t *testing.T) {
 
 	ids := map[string]bool{}
 	for i := range n {
-		if errs[i] != nil || results[i].State != client.StateQueued {
-			t.Errorf("Submit %d = %+v, %v; want the job queued", i, results[i], errs[i])
+		if errs[i] != nil || !pending(results[i]) {
+			t.Errorf("Submit %d = %+v, %v; want the job queued or running", i, results[i], errs[i])
 		}
 		ids[results[i].ID] = true
 	}
 	if len(ids) != 1 {
 		t.Fatalf("the Submits returned jobs %v, want one", ids)
 	}
-	if got, err := c.GetJob(ctx, results[0].ID); err != nil || got != results[0] {
-		t.Errorf("GetJob = %+v, %v; want %+v", got, err, results[0])
+	if got, err := c.GetJob(ctx, results[0].ID); err != nil || !sameJob(got, results[0]) || !pending(got) {
+		t.Errorf("GetJob = %+v, %v; want %+v, queued or running", got, err, results[0])
 	}
 
 	if code := s.Stop(t); code != 0 {

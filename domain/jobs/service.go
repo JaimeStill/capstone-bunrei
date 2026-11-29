@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"strconv"
 	"time"
@@ -187,6 +188,10 @@ func (s *Service) stamp(j Job, e event.Event) (event.Event, error) {
 		e.DataContentType, e.DataSchema = "application/json", schemas[layer]
 	}
 	return e, nil
+}
+
+func (s *Service) follow(ctx context.Context, id string, after uint64) iter.Seq2[messaging.Entry, error] {
+	return s.journal.Follow(ctx, s.subject(id), after, messaging.FollowOptions{HeadersOnly: true})
 }
 
 func checkID(id string) error {

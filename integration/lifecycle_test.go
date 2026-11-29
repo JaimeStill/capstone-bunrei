@@ -36,6 +36,8 @@ var readyChecks = []check{
 	{Name: "job journal", Ready: true},
 	{Name: "work queue", Ready: true},
 	{Name: "schema", Ready: true},
+	{Name: "work workers", Ready: true},
+	{Name: "dead letter worker", Ready: true},
 	{Name: "sweeper", Ready: true},
 }
 

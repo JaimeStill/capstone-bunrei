@@ -19,6 +19,20 @@
 // started event that lands first wins the guarded append, and the job runs on with its
 // cancellation requested.
 //
+// The [Worker] is the work queue's handler: for each delivery of a job it decides, in one guarded
+// append, to acknowledge a job that has ended, to append cancelled to one whose cancellation is
+// requested, to fail the attempt as transient when the replica doesn't serve the job's profile,
+// or else to append started. A started attempt runs the staged input through the profile's
+// docinfer job runner, resuming after the job's last checkpoint, appends checkpoint for each
+// checkpoint the run yields, and ends with completed, whose manifest carries the attempt's Done.
+// An attempt that ends otherwise returns its error, permanent when docinfer.Permanent recognizes
+// it or the input is missing, and appends attempt.failed first when the job has deliveries left.
+//
+// [DeadLetters] is the dead-letter queue's handler: for each job the work queue dead-lettered it
+// appends failed, with the attempt count and last error of the dead letter's headers, caused by
+// the job's last started, or with no causationid when the job never started; a job that has
+// ended is acknowledged, and nothing is appended.
+//
 // The package's API:
 //
 //   - [Service], built by [New] over a Journal with [Options]: [Service.Load],
@@ -32,5 +46,11 @@
 //   - TypeQueued and the other Type constants: the job's 13 event types; ExtCausation and the
 //     other Ext constants: its extension attributes; the Layer constants and [Source].
 //   - [TypeWork] and [Work]: the event that puts a job on the work queue, and its data.
-//   - [ErrNotFound], [ErrInvalidID], [ErrUnknownType], and [ErrEnded].
+//   - [Worker], built by [NewWorker] over the job root with a [WorkerConfig]: [Worker.Handle],
+//     the work queue's handler, over the [Runners], [Profiles], and [Inputs] lookups the
+//     composition root gives it.
+//   - [DeadLetters], built by [NewDeadLetters] over the job root: [DeadLetters.Handle], the
+//     dead-letter queue's handler.
+//   - [ErrNotFound], [ErrInvalidID], [ErrUnknownType], [ErrEnded], [ErrUnserved], and
+//     [ErrInputMissing].
 package jobs

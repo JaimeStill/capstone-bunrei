@@ -118,7 +118,7 @@ func submitRequest() client.Submit {
 }
 
 func TestSubmissions_SubmitQueuesTheJobOnBothStreams(t *testing.T) {
-	s := integration.Start(t, integration.Options{})
+	s := integration.Start(t, gatewayOf(stalled(t)))
 	c := s.Client()
 	js := jetStream(t)
 	req := submitRequest()
@@ -135,8 +135,8 @@ func TestSubmissions_SubmitQueuesTheJobOnBothStreams(t *testing.T) {
 	}
 
 	events := jobEvents(t, js, j.ID)
-	if len(events) != 1 || events[0].Type != jobs.TypeQueued {
-		t.Fatalf("BUNREI_JOBS holds %+v for the job, want its one queued", events)
+	if len(events) == 0 || events[0].Type != jobs.TypeQueued || len(ofType(events, jobs.TypeQueued)) != 1 {
+		t.Fatalf("BUNREI_JOBS holds %+v for the job, want it first and once queued", events)
 	}
 	var q client.Queued
 	if err := json.Unmarshal(events[0].Data, &q); err != nil {
@@ -153,14 +153,14 @@ func TestSubmissions_SubmitQueuesTheJobOnBothStreams(t *testing.T) {
 	}
 
 	again := webtest.Decode[client.Job](t, c.Post(t, "/api/jobs", req), http.StatusAccepted)
-	if again != j {
-		t.Errorf("the retry returned %+v, want the first job %+v", again, j)
+	if !sameJob(again, j) || !pending(again) {
+		t.Errorf("the retry returned %+v, want the first job %+v, queued or running", again, j)
 	}
 	if n := len(workMessages(t, js, j.ID)); n != 1 {
 		t.Errorf("BUNREI_WORK holds %d work events for the job after the retry, want 1", n)
 	}
-	if n := len(jobEvents(t, js, j.ID)); n != 1 {
-		t.Errorf("BUNREI_JOBS holds %d events for the job after the retry, want 1", n)
+	if n := len(ofType(jobEvents(t, js, j.ID), jobs.TypeQueued)); n != 1 {
+		t.Errorf("BUNREI_JOBS holds %d queued events for the job after the retry, want 1", n)
 	}
 
 	if code := s.Stop(t); code != 0 {
@@ -169,7 +169,7 @@ func TestSubmissions_SubmitQueuesTheJobOnBothStreams(t *testing.T) {
 }
 
 func TestSubmissions_ConcurrentSubmitsOfOneIDYieldOneJob(t *testing.T) {
-	s := integration.Start(t, integration.Options{})
+	s := integration.Start(t, gatewayOf(stalled(t)))
 	js := jetStream(t)
 	body, err := json.Marshal(submitRequest())
 	if err != nil {
@@ -188,8 +188,8 @@ func TestSubmissions_ConcurrentSubmitsOfOneIDYieldOneJob(t *testing.T) {
 	for i, r := range results {
 		var j client.Job
 		r.Expect(t, http.StatusAccepted).JSON(t, &j)
-		if j.State != client.StateQueued {
-			t.Errorf("Submit %d returned %+v, want the job queued", i, j)
+		if !pending(j) {
+			t.Errorf("Submit %d returned %+v, want the job queued or running", i, j)
 		}
 		ids[j.ID] = true
 	}
@@ -197,8 +197,8 @@ func TestSubmissions_ConcurrentSubmitsOfOneIDYieldOneJob(t *testing.T) {
 		t.Fatalf("the Submits returned jobs %v, want one", ids)
 	}
 	for id := range ids {
-		if events := jobEvents(t, js, id); len(events) != 1 || events[0].Type != jobs.TypeQueued {
-			t.Errorf("BUNREI_JOBS holds %+v for the job, want its one queued", events)
+		if events := jobEvents(t, js, id); len(events) == 0 || events[0].Type != jobs.TypeQueued || len(ofType(events, jobs.TypeQueued)) != 1 {
+			t.Errorf("BUNREI_JOBS holds %+v for the job, want it first and once queued", events)
 		}
 		if n := len(workMessages(t, js, id)); n != 1 {
 			t.Errorf("BUNREI_WORK holds %d work events for the job, want 1", n)
