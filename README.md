@@ -143,7 +143,7 @@ The module is released by tag, `client/v0.1.0` and on, with its own
 [changelog](client/CHANGELOG.md). A caller such as Mikoshi imports the published version:
 
 ```sh
-go get github.com/JaimeStill/capstone-bunrei/client@v0.3.0
+go get github.com/JaimeStill/capstone-bunrei/client@v0.4.0
 ```
 
 ```go

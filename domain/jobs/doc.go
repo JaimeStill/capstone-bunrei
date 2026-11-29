@@ -30,11 +30,21 @@
 // cancellation is requested, or else to append started, carrying the resolved Profile. A started
 // attempt runs the staged input through the resolved runner, keeping it to its end whatever later
 // attempts resolve, resuming after the job's last checkpoint, appends the event of each update the
-// run yields but a Progress, part, output, warning, inference, batch, or checkpoint, each caused as
-// the events note gives, and ends with completed, whose manifest counts every attempt's batches and
-// carries the attempt's Done. An
+// run yields but a Progress, part, output, warning, inference, batch, or checkpoint, and ends with
+// completed, whose manifest counts every attempt's batches and carries the attempt's Done. An
 // attempt that ends otherwise returns its error, permanent when docinfer.Permanent recognizes it or
 // the input is missing, and appends attempt.failed first when the job has deliveries left.
+//
+// Each event an attempt appends names its cause as its causationid. A part is caused by its parent
+// part's own event, and the input, which has no parent, by the attempt's started; an output, a
+// warning, and an inference by their part's event; a batch, a checkpoint, completed, and
+// attempt.failed by the started. A part's event ID is minted by its attempt when the attempt first
+// meets the part's ID, so a causationid can name a part event the attempt never appended, and a
+// consumer follows the parts' lineage through docproc's Part.ID and Part.Parent. No ID carries over
+// to another attempt: a resumed attempt re-emits the content it replays from cache or a checkpoint
+// under its own IDs, so a consumer de-duplicates on the event's source and docproc's
+// part ID. A batch carries its digest as batchdigest and its chunk count as batchchunks, and
+// completed's manifest is the [client.Tally] of every attempt's batches.
 //
 // [DeadLetters] is the dead-letter queue's handler: for each job the work queue dead-lettered it
 // appends failed, with the attempt count and last error of the dead letter's headers, caused by
