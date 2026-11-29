@@ -21,6 +21,6 @@
   },
   "jobs": {
     "work_dir": "tmp/work",
-    "exclude": ["office", "nested", "onenote"]
+    "exclude": ["office", "onenote"]
   }
 }
