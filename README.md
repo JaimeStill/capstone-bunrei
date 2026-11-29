@@ -134,7 +134,8 @@ not declare fails the load.
 
 ## The client module
 
-Bunrei serves its Commands, its Queries, and its resumable upload under `/api`. The nested
+Bunrei serves its Commands, its Queries, its resumable upload, and its
+[prompt overrides](docs/prompt-overrides.md) under `/api`. The nested
 `client` module, `github.com/JaimeStill/capstone-bunrei/client`, is that protocol in Go; its
 [package documentation](client/doc.go) lists every method and its route.
 
@@ -142,7 +143,7 @@ The module is released by tag, `client/v0.1.0` and on, with its own
 [changelog](client/CHANGELOG.md). A caller such as Mikoshi imports the published version:
 
 ```sh
-go get github.com/JaimeStill/capstone-bunrei/client@v0.1.0
+go get github.com/JaimeStill/capstone-bunrei/client@v0.3.0
 ```
 
 ```go
