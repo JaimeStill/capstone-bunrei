@@ -46,6 +46,7 @@ RUN set -eu; \
         libheif-plugin-dav1d \
         libheif-plugin-libde265 \
         libmagickcore-7.q16-10-extra \
+        librsvg2-bin \
         poppler-utils \
         qpdf \
         util-linux; \
