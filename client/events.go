@@ -1,7 +1,7 @@
 package client
 
-// The job's 13 event types, each bunrei.job. followed by its name. The data each carries, and the
-// layer that produces it, are the events note's: [Queued], [Started], [Manifest],
+// The job's 13 event types, each bunrei.job. followed by its name. The data each carries is
+// [Queued], [Started], [Manifest],
 // [AttemptFailed], and [Failed]; docproc's dispatch.Event for a part, an output, and a warning;
 // docinfer's Inference and Batch; and docinfer job's Checkpoint. TypeCancelRequested and
 // TypeCancelled carry no data.
