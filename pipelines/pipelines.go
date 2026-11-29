@@ -133,11 +133,12 @@ func New(cfg Config) *Set {
 // Start opens the cache; composes each profile's vision and transcription prompts with
 // [Prompt.Compose], its settings' prompt the instructions beside its specification; resolves each
 // profile's served models through its clients with docinfer's profile.Resolve over the composed
-// settings; builds each profile's pipeline with profile.New over them and the shared Bounds
-// and cache; and keeps each profile's served models for [Set.Build]. It returns the joined error of every profile it couldn't resolve or build,
-// each naming the profile and, from docinfer, the capability, and holds no pipeline then: a
-// replica serves every profile or none. A capability whose endpoint gave no model listing names
-// the listing's error too, such as a gateway's refusal of a missing key.
+// settings; builds each profile's pipeline with profile.New over them and the shared Bounds and
+// cache; and keeps each profile's served models for [Set.Build]. It returns the joined error of
+// every profile it couldn't resolve or build, each naming the profile and, from docinfer, the
+// capability, and holds no pipeline then: a replica serves every profile or none. A capability
+// whose endpoint gave no model listing names the listing's error too, such as a gateway's refusal
+// of a missing key.
 func (s *Set) Start(ctx context.Context) error {
 	cache, err := s.cfg.OpenCache(ctx)
 	if err != nil {

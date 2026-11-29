@@ -58,11 +58,12 @@ func (c *ProfilesConfig) Merge(src ProfilesConfig) {
 	}
 }
 
-// Finalize reads <PREFIX>_PROFILES, which replaces the list whole, and validates each profile:
-// its name and version, its versioned name unique among the profiles, its input_types set, and
-// its settings, which docinfer's profile.Decode decodes and validates, refusing a member Settings
-// doesn't name; and its specification, refusing one for a stage its settings don't run. An empty prefix composes an empty name, which disables the override. Whether each
-// capability's endpoint is a gateway alias is [Config.Finalize]'s check.
+// Finalize reads <PREFIX>_PROFILES, which replaces the list whole, and validates each profile: its
+// name and version, its versioned name unique among the profiles, its input_types set, and its
+// settings, which docinfer's profile.Decode decodes and validates, refusing a member Settings
+// doesn't name; and its specification, refusing one for a stage its settings don't run. An empty
+// prefix composes an empty name, which disables the override. Whether each capability's endpoint is
+// a gateway alias is [Config.Finalize]'s check.
 func (c *ProfilesConfig) Finalize(envPrefix string) error {
 	if name := libconfig.EnvName(envPrefix, "profiles"); name != "" {
 		if v, ok := os.LookupEnv(name); ok {

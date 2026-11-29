@@ -178,9 +178,9 @@
 // resolves on its own, at each attempt start. The profiles node is
 // domain/profiles's Service, ListProfiles and the lookup of one profile,
 // over the pipelines and the resolver; it mounts /api/profiles, and the
-// submissions node Uses it to refuse a profile Bunrei doesn't serve.
-// The uploads node is domain/uploads's Service, go-web-sdk's upload.Store
-// over the sql and the storage, its chunks under the objects block's upload
+// submissions node Uses it to refuse a profile Bunrei doesn't serve. The
+// uploads node is domain/uploads's Service, go-web-sdk's upload.Store over
+// the sql and the storage, its chunks under the objects block's upload
 // prefix; it mounts /api/uploads, go-web-sdk's upload handler, with the
 // server block's Transfer at the uploads block's chunk size and the uploads
 // block's lifetime, each completed upload handed to the submissions node's
@@ -199,15 +199,15 @@
 // default prompts are the lookup of the profiles an override may name and
 // the stages each runs; it mounts /api/prompt-overrides, handed the reads
 // block's limits, continued by cursor, for ListPromptOverrides, and
-// /api/profiles/{profile}/prompts/{stage}, GetCurrentPrompt. A package that does own a resource and run belongs in the
-// infrastructure layer, if it is built once at startup, or the reactors
-// layer, if it reacts to an external occurrence for the life of the
-// process. Each domain layer's route group mounts into the /api group, its
-// handler handed, at the construction site, its service, its policy from
-// the config node (cfg.Reads.Limits() for a collection read), and the
-// logger for its error writer (web.NewErrorWriter(logger, ...)); a route
-// that moves a large body is handed the server block's Transfer for its
-// deadlines.
+// /api/profiles/{profile}/prompts/{stage}, GetCurrentPrompt. A package that
+// does own a resource and run belongs in the infrastructure layer, if it is
+// built once at startup, or the reactors layer, if it reacts to an external
+// occurrence for the life of the process. Each domain layer's route group
+// mounts into the /api group, its handler handed, at the construction site,
+// its service, its policy from the config node (cfg.Reads.Limits() for a
+// collection read), and the logger for its error writer
+// (web.NewErrorWriter(logger, ...)); a route that moves a large body is
+// handed the server block's Transfer for its deadlines.
 //
 // A reactor runs for the process lifetime, driven by an occurrence (a
 // subscription, an interval, a wake on demand) rather than a caller, the
@@ -249,21 +249,20 @@
 // queue, since a member holds one job at a time. Their value, [Members], is
 // one lifecycle participant over them, starting, draining, and reporting
 // readiness and failure for all of them. Each member runs the jobs node's
-// domain/jobs Worker over the resolver and the input, its
-// started events carrying the replica's host name, which os.Hostname gives
-// at the Build. The group's delivery policy is the jobs block's
-// work_worker, and it dead-letters onto the nats_queue block's dead_letter
-// subject. The dead-letter worker is the one member of the "work-dead"
-// group, a reactor the runtime's Work builds over the work queue, taking
-// that dead-letter subject and parking its own dead letters on it plus
-// ".parked", under the jobs block's dead_letter_worker policy; it runs
-// domain/jobs's DeadLetters, ending each dead-lettered job failed. The work
-// workers Use the resolver, which Uses the runners, which Use the
-// pipelines, and the dead-letter
-// worker orders itself after the runners; both order themselves after the
-// schema. So each starts after the schema, the pipelines, and the
-// dispatcher, and drains before them, and no job runs before the stages
-// and the runners are built or after they close.
+// domain/jobs Worker over the resolver and the input, its started events
+// carrying the replica's host name, which os.Hostname gives at the Build.
+// The group's delivery policy is the jobs block's work_worker, and it
+// dead-letters onto the nats_queue block's dead_letter subject. The
+// dead-letter worker is the one member of the "work-dead" group, a reactor
+// the runtime's Work builds over the work queue, taking that dead-letter
+// subject and parking its own dead letters on it plus ".parked", under the
+// jobs block's dead_letter_worker policy; it runs domain/jobs's
+// DeadLetters, ending each dead-lettered job failed. The work workers Use
+// the resolver, which Uses the runners, which Use the pipelines, and the
+// dead-letter worker orders itself after the runners; both order themselves
+// after the schema. So each starts after the schema, the pipelines, and the
+// dispatcher, and drains before them, and no job runs before the stages and
+// the runners are built or after they close.
 //
 // The request edge's readiness is a fresh node, so each Build's starts
 // unbound, ready for the Coordinator that Build's System is handed to. The

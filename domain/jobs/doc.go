@@ -22,15 +22,15 @@
 // The [Worker] is the work queue's handler: for each delivery of a job it first resolves the
 // attempt through the [Resolver] the composition root gives it, unless the job has ended or its
 // cancellation is requested: the prompts the job's profile sends now, each active prompt override
-// marked used, and the docinfer job runner that sends them with its resolved Profile, taken as
-// one value; a replica that doesn't serve the profile fails the attempt as transient. It then
-// decides, in one guarded append, to acknowledge a job that has ended, to append cancelled to
-// one whose cancellation is requested, or else to append started, carrying the resolved Profile.
-// A started attempt runs the staged input through the resolved runner, keeping it to its end
-// whatever later attempts resolve, resuming after the job's last checkpoint, appends checkpoint for each
-// checkpoint the run yields, and ends with completed, whose manifest carries the attempt's Done.
-// An attempt that ends otherwise returns its error, permanent when docinfer.Permanent recognizes
-// it or the input is missing, and appends attempt.failed first when the job has deliveries left.
+// marked used, and the docinfer job runner that sends them with its resolved Profile, taken as one
+// value; a replica that doesn't serve the profile fails the attempt as transient. It then decides,
+// in one guarded append, to acknowledge a job that has ended, to append cancelled to one whose
+// cancellation is requested, or else to append started, carrying the resolved Profile. A started
+// attempt runs the staged input through the resolved runner, keeping it to its end whatever later
+// attempts resolve, resuming after the job's last checkpoint, appends checkpoint for each
+// checkpoint the run yields, and ends with completed, whose manifest carries the attempt's Done. An
+// attempt that ends otherwise returns its error, permanent when docinfer.Permanent recognizes it or
+// the input is missing, and appends attempt.failed first when the job has deliveries left.
 //
 // [DeadLetters] is the dead-letter queue's handler: for each job the work queue dead-lettered it
 // appends failed, with the attempt count and last error of the dead letter's headers, caused by

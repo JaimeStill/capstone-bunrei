@@ -111,11 +111,11 @@ type attempt struct {
 // A job with no events, or whose ID is no UUID, is refused as permanent.
 //
 // The attempt then runs the job's input, opened from Inputs by its SHA-256, through the resolved
-// runner, which it keeps to its end whatever the profile's runner becomes, After at the job's last checkpoint, the queued event's three extracts, and Final when
-// the delivery is the worker's last. Each checkpoint the run yields appends checkpoint, caused by
-// the attempt's started; the run's other updates append nothing. Its Done appends completed,
-// caused by the started, whose Manifest is the job's Results with the attempt's entry carrying
-// the Done, and acknowledges the job.
+// runner, which it keeps to its end whatever the profile's runner becomes, After at the job's last
+// checkpoint, the queued event's three extracts, and Final when the delivery is the worker's last.
+// Each checkpoint the run yields appends checkpoint, caused by the attempt's started; the run's
+// other updates append nothing. Its Done appends completed, caused by the started, whose Manifest
+// is the job's Results with the attempt's entry carrying the Done, and acknowledges the job.
 //
 // While the run lasts, the attempt follows the job's subject, headers only, from its started, and
 // is fenced by what lands there: a cancel_requested ends the run, appends cancelled, caused by the

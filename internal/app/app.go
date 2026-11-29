@@ -99,11 +99,10 @@ type Nodes struct {
 	// resolver, the runners package's Resolver over the runners and the
 	// prompt overrides, which an attempt start and ListProfiles resolve a
 	// profile's prompts and runner through; each ordered after the schema
-	// as every domain node is. Submit, the job root,
-	// ListProfiles, GetOutput, the prompt overrides, and the uploads store
-	// mount their routes, the uploads store's completing Submit's
-	// Complete, and the sweeper Uses the uploads store and Submit for
-	// their reclaimers.
+	// as every domain node is. Submit, the job root, ListProfiles,
+	// GetOutput, the prompt overrides, and the uploads store mount their
+	// routes, the uploads store's completing Submit's Complete, and the
+	// sweeper Uses the uploads store and Submit for their reclaimers.
 	Jobs        *graph.Node[*jobs.Service]
 	Profiles    *graph.Node[*profiles.Service]
 	Uploads     *graph.Node[*uploads.Service]
