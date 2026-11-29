@@ -52,7 +52,9 @@ of profiles. Each profile has:
 - `transcription_mode`, the transcription client's mode, `route` (when unset) or `chat`;
 - `input_types`, the embedding model's input-type conventions, `{}` declaring none;
 - `settings`, docinfer's profile settings, which startup decodes and validates; the vision and
-  transcription `prompt` are each stage's default instructions;
+  transcription `prompt` are each stage's default instructions, and `batch_bytes`, a result
+  batch's cap in bytes (524288, 512 KiB, in `config.json`), is at most 786432 (768 KiB), so a
+  batch event fits under NATS's 1 MB `max_payload` with room for headers;
 - `specification`, an object of `vision` and `transcription` strings, each stage's specification,
   empty when unset.
 
@@ -66,7 +68,8 @@ validation of the settings refuses it.
 byte for byte, as the vision prompt, and sends no transcription prompt.
 
 Startup refuses a versioned name two profiles share, a profile whose endpoint or tokenizer is not
-one of the gateway's aliases, and a specification for a stage the profile's settings don't run.
+one of the gateway's aliases, a `batch_bytes` over 786432, and a specification for a stage the
+profile's settings don't run.
 
 ## Messaging
 

@@ -15,6 +15,8 @@ import (
 
 var profileName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
+const maxBatchBytes = 768 << 10
+
 // ProfilesConfig is the processing profiles Bunrei serves, in the order ListProfiles lists them.
 // A file's list replaces the list beneath it whole, and so does <PREFIX>_PROFILES, a JSON array
 // of profiles.
@@ -61,9 +63,10 @@ func (c *ProfilesConfig) Merge(src ProfilesConfig) {
 // Finalize reads <PREFIX>_PROFILES, which replaces the list whole, and validates each profile: its
 // name and version, its versioned name unique among the profiles, its input_types set, and its
 // settings, which docinfer's profile.Decode decodes and validates, refusing a member Settings
-// doesn't name; and its specification, refusing one for a stage its settings don't run. An empty
-// prefix composes an empty name, which disables the override. Whether each capability's endpoint is
-// a gateway alias is [Config.Finalize]'s check.
+// doesn't name, and a batch_bytes over 768 KiB (786432), so a result batch event fits under NATS's
+// 1 MB max_payload with room for headers; and its specification, refusing one for a stage its
+// settings don't run. An empty prefix composes an empty name, which disables the override. Whether
+// each capability's endpoint is a gateway alias is [Config.Finalize]'s check.
 func (c *ProfilesConfig) Finalize(envPrefix string) error {
 	if name := libconfig.EnvName(envPrefix, "profiles"); name != "" {
 		if v, ok := os.LookupEnv(name); ok {
@@ -109,6 +112,9 @@ func (p *ProfileConfig) finalize() error {
 		errs = append(errs, fmt.Errorf("settings: %w", err))
 	} else {
 		p.Decoded = s
+		if *s.BatchBytes > maxBatchBytes {
+			errs = append(errs, fmt.Errorf("settings: batch_bytes %d is over %d (768 KiB): set it to at most %d, so a result batch event fits under NATS's 1 MB max_payload", *s.BatchBytes, maxBatchBytes, maxBatchBytes))
+		}
 		if p.Specification.Vision != "" && s.Vision == nil {
 			errs = append(errs, errors.New("specification: vision: the profile's settings run no vision"))
 		}

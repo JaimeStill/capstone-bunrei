@@ -300,6 +300,28 @@ func TestProfiles_FinalizeAcceptsAnEmptySpecificationForAStageNotRun(t *testing.
 	}
 }
 
+func TestProfiles_FinalizeBoundsBatchBytes(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  string
+	}{
+		{"786432", ""},
+		{"786433", "profiles: standard@v1: settings: batch_bytes 786433 is over 786432 (768 KiB): set it to at most 786432"},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			cfg := withProfile()
+			cfg.Profiles[0].Settings = spoiled(configtest.ProfileSettings, `"batch_bytes": 524288`, `"batch_bytes": `+tc.value)
+			err := cfg.Finalize("")
+			switch {
+			case tc.want == "" && err != nil:
+				t.Errorf("Finalize: %v, want batch_bytes %s accepted", err, tc.value)
+			case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+				t.Errorf("Finalize = %v, want %s", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestProfiles_FinalizeRejectsAVersionedNameTwice(t *testing.T) {
 	cfg := withProfile()
 	cfg.Profiles = append(cfg.Profiles, configtest.Profile("standard", 2), configtest.Profile("standard", 1))
