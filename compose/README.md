@@ -4,7 +4,7 @@
 stack. `compose.yml` names the project (`capstone-bunrei`) and includes one file per service,
 which owns that service's port and volume.
 
-The stack serves the integration tier only. Bunrei runs locally against the capstone's own stack
+The stack serves the integration and image tiers only. Bunrei runs locally against the capstone's own stack
 (capstone-data-intelligence's `context/stack.md`), and this stack duplicates that stack's image
 pins and settings so the integration tier runs against the same servers. It gives Bunrei a server
 to reach and nothing more: it creates no JetStream stream, database schema, or S3 bucket, since
@@ -56,3 +56,7 @@ integration suite, and on exit, pass or fail, tears the stack down with its volu
 (`docker compose down -v`), so every run starts empty. When the suite or the stack fails, it
 prints the stack's logs first. The port variables above, set in the task, carry the stack's
 addresses to the suite. CI's integration job runs the same task.
+
+`mise run image` runs the same stack the same way, as its own project, `capstone-bunrei-image`, on
+ports 4228, 5444, and 8339, and points the image's container at it; it also removes the tier's
+containers and volumes on exit.

@@ -143,4 +143,6 @@ acknowledgement margin.
 The consumer provisions the volume under `work_dir`. It needs at least `workers` × docproc's
 `max_bytes`, since every job may hold a whole dispatch's parts at once, plus the tools' scratch
 space, such as ImageMagick's `magick_disk`. Mount a volume without a quota like /tmp's, which a
-dispatch would outgrow. Each replica on a host needs its own `work_dir`.
+dispatch would outgrow. Each replica on a host needs its own `work_dir`. Point `TMPDIR` at it
+too, as the [service image](image.md#the-work-volume) does, so the tools' scratch lands on the
+sized volume and startup's emptying of `work_dir` reclaims the scratch a killed replica left.
