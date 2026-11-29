@@ -8,6 +8,15 @@ sub-module only; the service at the repository root is not released as a module.
 
 ## [Unreleased]
 
+### Added
+
+- The job's 13 event types, `TypeQueued` through `TypeCancelled`, each `bunrei.job.` followed by
+  its name, and its six extension attributes, `ExtCorrelation`, `ExtCausation`, `ExtLayer`,
+  `ExtSequence`, `ExtBatchDigest`, and `ExtBatchChunks`.
+- `Tally`, which counts a job's batches into a `Manifest`'s `Batches`, `Chunks`, and `Digest`:
+  `Add` takes each batch's digest and chunk count in sequence order, and `Manifest` returns the
+  counts, so a consumer that tallies the batches it read gets the manifest `completed` carries.
+
 ## [v0.3.0] - 2026-11-29
 
 ### Added

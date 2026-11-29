@@ -67,6 +67,12 @@
 //   - [AttemptFailed]: attempt.failed's, the attempt and its error;
 //   - [Failed]: failed's, the attempt and its error.
 //
+// The job's events: [TypeQueued] and the other Type constants, the 13 event types; and
+// [ExtCorrelation], [ExtCausation], [ExtLayer], [ExtSequence], [ExtBatchDigest], and
+// [ExtBatchChunks], their extension attributes. [Tally] counts a job's batch events, from their
+// batchdigest and batchchunks, into the [Manifest]'s Batches, Chunks, and Digest, so a consumer
+// that tallies the batches it read gets the manifest completed carries.
+//
 // The error type is [Problem]. A refusal is an RFC 9457 problem whose type is [ProblemPrefix]
 // followed by its name: [ProblemInvalidRequest], [ProblemContentTooLarge],
 // [ProblemExtractionTooLarge], [ProblemSubmitConflict], [ProblemJobNotFound], [ProblemJobEnded],

@@ -135,7 +135,7 @@ func TestSubmissions_SubmitQueuesTheJobOnBothStreams(t *testing.T) {
 	}
 
 	events := jobEvents(t, js, j.ID)
-	if len(events) == 0 || events[0].Type != jobs.TypeQueued || len(ofType(events, jobs.TypeQueued)) != 1 {
+	if len(events) == 0 || events[0].Type != client.TypeQueued || len(ofType(events, client.TypeQueued)) != 1 {
 		t.Fatalf("BUNREI_JOBS holds %+v for the job, want it first and once queued", events)
 	}
 	var q client.Queued
@@ -159,7 +159,7 @@ func TestSubmissions_SubmitQueuesTheJobOnBothStreams(t *testing.T) {
 	if n := len(workMessages(t, js, j.ID)); n != 1 {
 		t.Errorf("BUNREI_WORK holds %d work events for the job after the retry, want 1", n)
 	}
-	if n := len(ofType(jobEvents(t, js, j.ID), jobs.TypeQueued)); n != 1 {
+	if n := len(ofType(jobEvents(t, js, j.ID), client.TypeQueued)); n != 1 {
 		t.Errorf("BUNREI_JOBS holds %d queued events for the job after the retry, want 1", n)
 	}
 
@@ -197,7 +197,7 @@ func TestSubmissions_ConcurrentSubmitsOfOneIDYieldOneJob(t *testing.T) {
 		t.Fatalf("the Submits returned jobs %v, want one", ids)
 	}
 	for id := range ids {
-		if events := jobEvents(t, js, id); len(events) == 0 || events[0].Type != jobs.TypeQueued || len(ofType(events, jobs.TypeQueued)) != 1 {
+		if events := jobEvents(t, js, id); len(events) == 0 || events[0].Type != client.TypeQueued || len(ofType(events, client.TypeQueued)) != 1 {
 			t.Errorf("BUNREI_JOBS holds %+v for the job, want it first and once queued", events)
 		}
 		if n := len(workMessages(t, js, id)); n != 1 {

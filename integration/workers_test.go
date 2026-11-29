@@ -30,7 +30,6 @@ import (
 	"github.com/standards-lab/go-web-sdk/webtest"
 
 	"github.com/JaimeStill/capstone-bunrei/client"
-	"github.com/JaimeStill/capstone-bunrei/domain/jobs"
 	"github.com/JaimeStill/capstone-bunrei/integration"
 )
 
@@ -213,7 +212,7 @@ func TestWorkers_ASubmittedTextDocumentReachesCompleted(t *testing.T) {
 	for i, e := range events {
 		types[i] = e.Type
 	}
-	if !slices.Equal(types, []string{jobs.TypeQueued, jobs.TypeStarted, jobs.TypeCompleted}) {
+	if !slices.Equal(types, []string{client.TypeQueued, client.TypeStarted, client.TypeCompleted}) {
 		t.Fatalf("BUNREI_JOBS holds %v for the job, want queued, started, and completed", types)
 	}
 	var started client.Started
@@ -306,7 +305,7 @@ func TestWorkers_AKilledInstancesJobFinishesOnTheOther(t *testing.T) {
 	}
 	var startedFirst event.Event
 	processtest.WaitFor(t, "the first attempt's started", func() bool {
-		starts := ofType(jobEvents(t, js, j.ID), jobs.TypeStarted)
+		starts := ofType(jobEvents(t, js, j.ID), client.TypeStarted)
 		if len(starts) > 0 {
 			startedFirst = starts[0]
 		}
@@ -323,7 +322,7 @@ func TestWorkers_AKilledInstancesJobFinishesOnTheOther(t *testing.T) {
 	got := awaitState(t, second.Client(), j.ID, client.StateCompleted)
 
 	events := jobEvents(t, js, j.ID)
-	starts := ofType(events, jobs.TypeStarted)
+	starts := ofType(events, client.TypeStarted)
 	if len(starts) != 2 {
 		t.Fatalf("BUNREI_JOBS holds %d started events, want the killed attempt's and the other instance's", len(starts))
 	}
@@ -334,7 +333,7 @@ func TestWorkers_AKilledInstancesJobFinishesOnTheOther(t *testing.T) {
 	if s.Attempt != 2 {
 		t.Errorf("the second started is attempt %d, want the redelivery's 2", s.Attempt)
 	}
-	if failed := ofType(events, jobs.TypeAttemptFailed); len(failed) != 0 {
+	if failed := ofType(events, client.TypeAttemptFailed); len(failed) != 0 {
 		t.Errorf("BUNREI_JOBS holds %d attempt.failed events, want none from a killed attempt", len(failed))
 	}
 	if m := got.Manifest; m == nil || len(m.Attempts) != 2 || m.Attempts[0].Done != nil || m.Attempts[1].Done == nil {

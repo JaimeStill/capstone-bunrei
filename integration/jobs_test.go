@@ -54,13 +54,13 @@ func encode(t *testing.T, v any) []byte {
 }
 
 func queuedEvent(t *testing.T) event.Event {
-	return event.Event{Type: jobs.TypeQueued, Data: encode(t, client.Queued{
+	return event.Event{Type: client.TypeQueued, Data: encode(t, client.Queued{
 		Profile: "standard@1", Name: "report.pdf", MediaType: "application/pdf", Size: 4096, SHA256: "ab12",
 	})}
 }
 
 func startedEvent(t *testing.T, attempt int) event.Event {
-	return event.Event{Type: jobs.TypeStarted, Data: encode(t, client.Started{Attempt: attempt, Replica: "bunrei-0"})}
+	return event.Event{Type: client.TypeStarted, Data: encode(t, client.Started{Attempt: attempt, Replica: "bunrei-0"})}
 }
 
 func appendEvent(t *testing.T, s *jobs.Service, id string, e event.Event) jobs.Appended {
@@ -81,8 +81,8 @@ func TestJobs_AppendLoadRoundTrip(t *testing.T) {
 	if q.Sequence == 0 || st.Sequence <= q.Sequence {
 		t.Errorf("stream sequences %d, %d; want positive and increasing", q.Sequence, st.Sequence)
 	}
-	if q.Event.Extensions[jobs.ExtSequence] != "1" || st.Event.Extensions[jobs.ExtSequence] != "2" {
-		t.Errorf("jobsequence %s, %s; want 1, 2", q.Event.Extensions[jobs.ExtSequence], st.Event.Extensions[jobs.ExtSequence])
+	if q.Event.Extensions[client.ExtSequence] != "1" || st.Event.Extensions[client.ExtSequence] != "2" {
+		t.Errorf("jobsequence %s, %s; want 1, 2", q.Event.Extensions[client.ExtSequence], st.Event.Extensions[client.ExtSequence])
 	}
 
 	j, last, err := s.Load(context.Background(), id)
@@ -109,7 +109,7 @@ func TestJobs_ConflictBetweenTwoWritersRefolds(t *testing.T) {
 		if len(seen) == 1 {
 			other = appendEvent(t, s, id, startedEvent(t, 1))
 		}
-		return event.Event{Type: jobs.TypeCheckpoint, Data: encode(t, map[string]uint64{"after": uint64(j.Sequence)})}, nil
+		return event.Event{Type: client.TypeCheckpoint, Data: encode(t, map[string]uint64{"after": uint64(j.Sequence)})}, nil
 	})
 	if err != nil {
 		t.Fatalf("Append: %v", err)
@@ -120,9 +120,9 @@ func TestJobs_ConflictBetweenTwoWritersRefolds(t *testing.T) {
 	if seen[0].Sequence != 1 || seen[1].Sequence != 2 || seen[1].State != client.StateRunning {
 		t.Errorf("decided on sequences %d, %d (state %s), want 1, then 2 running", seen[0].Sequence, seen[1].Sequence, seen[1].State)
 	}
-	if a.Sequence <= other.Sequence || a.Event.Extensions[jobs.ExtSequence] != "3" || a.Job.Checkpoint != 2 {
+	if a.Sequence <= other.Sequence || a.Event.Extensions[client.ExtSequence] != "3" || a.Job.Checkpoint != 2 {
 		t.Errorf("appended at %d after the other writer's %d, jobsequence %s, Checkpoint %d; want after it, 3, 2",
-			a.Sequence, other.Sequence, a.Event.Extensions[jobs.ExtSequence], a.Job.Checkpoint)
+			a.Sequence, other.Sequence, a.Event.Extensions[client.ExtSequence], a.Job.Checkpoint)
 	}
 }
 
@@ -214,9 +214,9 @@ func TestJobs_OtherJobsLeaveTheJobSequence(t *testing.T) {
 	appendEvent(t, s, other, startedEvent(t, 1))
 	st := appendEvent(t, s, id, startedEvent(t, 1))
 
-	if st.Sequence-q.Sequence < 3 || st.Event.Extensions[jobs.ExtSequence] != "2" || st.Job.Sequence != 2 {
+	if st.Sequence-q.Sequence < 3 || st.Event.Extensions[client.ExtSequence] != "2" || st.Job.Sequence != 2 {
 		t.Errorf("stream sequences %d, %d, jobsequence %s, Sequence %d; want 3 or more apart, 2, 2",
-			q.Sequence, st.Sequence, st.Event.Extensions[jobs.ExtSequence], st.Job.Sequence)
+			q.Sequence, st.Sequence, st.Event.Extensions[client.ExtSequence], st.Job.Sequence)
 	}
 	j, last, err := s.Load(context.Background(), id)
 	if err != nil {
@@ -247,8 +247,8 @@ func TestJobs_GetJobAndCancelJobOverHTTP(t *testing.T) {
 		t.Errorf("GetJob after CancelJob = %+v, want cancelled at sequence 4", got)
 	}
 	events := jobEvents(t, js, j.ID)
-	if len(events) != 4 || events[1].Type != jobs.TypeStarted || events[2].Type != jobs.TypeCancelRequested ||
-		events[3].Type != jobs.TypeCancelled || events[3].Extensions[jobs.ExtCausation] != events[2].ID {
+	if len(events) != 4 || events[1].Type != client.TypeStarted || events[2].Type != client.TypeCancelRequested ||
+		events[3].Type != client.TypeCancelled || events[3].Extensions[client.ExtCausation] != events[2].ID {
 		t.Errorf("BUNREI_JOBS holds %+v, want queued, started, cancel_requested, and cancelled caused by it", events)
 	}
 	processtest.WaitFor(t, "the cancelled job's work message acknowledged", func() bool {

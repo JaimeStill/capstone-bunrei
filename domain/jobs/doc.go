@@ -43,12 +43,12 @@
 //     [Service.Append], [Service.Get], and [Service.Cancel].
 //   - [Routes]: the route group the composition root mounts, each refusal a problem typed by
 //     one of client's Problem constants.
-//   - [Job]: the folded job, a [client.Job] and the state the fold keeps beside it, with
-//     [Job.Ended] and [Job.Results].
+//   - [Job]: the folded job, a [client.Job] and the state the fold keeps beside it, its batches
+//     counted by a [client.Tally], with [Job.Ended] and [Job.Results].
 //   - [Decide] and [Appended]: the caller's decision, and the appended event with its sequence
 //     and the job folded with it.
-//   - TypeQueued and the other Type constants: the job's 13 event types; ExtCausation and the
-//     other Ext constants: its extension attributes; the Layer constants and [Source].
+//   - The Layer constants, the values of client's ExtLayer, and [Source]; the job's event types
+//     and extension attributes are client's.
 //   - [TypeWork] and [Work]: the event that puts a job on the work queue, and its data.
 //   - [Worker], built by [NewWorker] over the job root with a [WorkerConfig]: [Worker.Handle],
 //     the work queue's handler, over the [Resolver] and the [Inputs] store the composition root

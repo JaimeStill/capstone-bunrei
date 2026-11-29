@@ -250,14 +250,14 @@ func (f *workFixture) submit(t *testing.T, profile, text string, document *docin
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustAppend(t, f.root, id, event.Event{Type: jobs.TypeQueued, Data: q})
+	mustAppend(t, f.root, id, event.Event{Type: client.TypeQueued, Data: q})
 	w, err := json.Marshal(jobs.Work{Job: id})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := f.queue.Enqueue(t.Context(), event.Event{
 		ID: id, Source: jobs.Source, Type: jobs.TypeWork, Subject: id, Time: time.Now(),
-		DataContentType: "application/json", Data: w, Extensions: map[string]string{jobs.ExtCorrelation: id},
+		DataContentType: "application/json", Data: w, Extensions: map[string]string{client.ExtCorrelation: id},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +355,7 @@ func ofType(es []event.Event, typ string) []event.Event {
 
 func causedBy(t *testing.T, e event.Event, want string) {
 	t.Helper()
-	if got := e.Extensions[jobs.ExtCausation]; got != want {
+	if got := e.Extensions[client.ExtCausation]; got != want {
 		t.Errorf("%s %s: causationid %q, want %q", e.Type, e.ID, got, want)
 	}
 }
@@ -377,7 +377,7 @@ func TestWorker_RunsASubmittedDocumentToCompleted(t *testing.T) {
 	}
 
 	es := f.journal(t, id)
-	if types := types(es); types[0] != jobs.TypeQueued || types[1] != jobs.TypeStarted || types[len(types)-1] != jobs.TypeCompleted {
+	if types := types(es); types[0] != client.TypeQueued || types[1] != client.TypeStarted || types[len(types)-1] != client.TypeCompleted {
 		t.Fatalf("events = %v, want queued, started, ..., completed", types)
 	}
 	queuedEvent, startedEvent := es[0], es[1]
@@ -388,7 +388,7 @@ func TestWorker_RunsASubmittedDocumentToCompleted(t *testing.T) {
 		t.Errorf("started = attempt %d, replica %q, profile %s; want attempt 1, %q, %s", s.Attempt, s.Replica, gotProfile, replica, want)
 	}
 
-	checkpoints := ofType(es, jobs.TypeCheckpoint)
+	checkpoints := ofType(es, client.TypeCheckpoint)
 	if len(checkpoints) == 0 {
 		t.Fatal("no checkpoint appended")
 	}
@@ -403,7 +403,7 @@ func TestWorker_RunsASubmittedDocumentToCompleted(t *testing.T) {
 	}
 	for _, e := range es {
 		switch e.Type {
-		case jobs.TypeQueued, jobs.TypeStarted, jobs.TypeCheckpoint, jobs.TypeCompleted:
+		case client.TypeQueued, client.TypeStarted, client.TypeCheckpoint, client.TypeCompleted:
 		default:
 			t.Errorf("the run appended %s; the worker appends only started, checkpoint, and completed", e.Type)
 		}
@@ -459,7 +459,7 @@ func TestWorker_ACancelRequestedJobIsCancelledWithoutStarting(t *testing.T) {
 		t.Errorf("Handle = %v, want the job acknowledged", out[0].err)
 	}
 	es := f.journal(t, id)
-	want := []string{jobs.TypeQueued, jobs.TypeStarted, jobs.TypeCancelRequested, jobs.TypeCancelled}
+	want := []string{client.TypeQueued, client.TypeStarted, client.TypeCancelRequested, client.TypeCancelled}
 	if !slices.Equal(types(es), want) {
 		t.Fatalf("events = %v, want %v", types(es), want)
 	}
@@ -502,7 +502,7 @@ func TestWorker_AFailedResolutionFailsTheAttemptAsTransientAppendingNothing(t *t
 	if err := out[0].err; !errors.Is(err, refused) || event.IsPermanent(err) || errors.Is(err, jobs.ErrUnserved) {
 		t.Errorf("Handle = %v, want the resolution's error as transient", err)
 	}
-	if es := f.journal(t, id); !slices.Equal(types(es), []string{jobs.TypeQueued}) {
+	if es := f.journal(t, id); !slices.Equal(types(es), []string{client.TypeQueued}) {
 		t.Errorf("events = %v, want queued alone", types(es))
 	}
 }
@@ -516,7 +516,7 @@ func TestWorker_AnUnservedProfileFailsTheAttemptAsTransientAppendingNothing(t *t
 	if !errors.Is(err, jobs.ErrUnserved) || event.IsPermanent(err) {
 		t.Errorf("Handle = %v, want a transient ErrUnserved", err)
 	}
-	if es := f.journal(t, id); !slices.Equal(types(es), []string{jobs.TypeQueued}) {
+	if es := f.journal(t, id); !slices.Equal(types(es), []string{client.TypeQueued}) {
 		t.Errorf("events = %v, want queued alone", types(es))
 	}
 }
@@ -541,16 +541,16 @@ func TestWorker_ARedeliveryResumesFromTheLastCheckpointReplayingTheCache(t *test
 		t.Fatalf("outcomes = %+v, want a failed attempt, then a completed one", out)
 	}
 	es := f.journal(t, id)
-	starts := ofType(es, jobs.TypeStarted)
+	starts := ofType(es, client.TypeStarted)
 	if len(starts) != 2 {
 		t.Fatalf("events = %v, want two attempts", types(es))
 	}
 	var resumed uint64
 	for _, e := range es {
-		if e.Type == jobs.TypeStarted && e.ID == starts[1].ID {
+		if e.Type == client.TypeStarted && e.ID == starts[1].ID {
 			break
 		}
-		if e.Type == jobs.TypeCheckpoint {
+		if e.Type == client.TypeCheckpoint {
 			resumed = decodeData[job.Checkpoint](t, e).After
 		}
 	}
@@ -566,7 +566,7 @@ func TestWorker_ARedeliveryResumesFromTheLastCheckpointReplayingTheCache(t *test
 			t.Error("the redelivery embedded message 6 again; want it replayed from the cache")
 		}
 	}
-	if got := es[len(es)-1]; got.Type != jobs.TypeCompleted {
+	if got := es[len(es)-1]; got.Type != client.TypeCompleted {
 		t.Fatalf("the last event is %s, want completed", got.Type)
 	} else {
 		causedBy(t, got, starts[1].ID)
@@ -598,7 +598,7 @@ func TestWorker_AJobWithADocumentExtractRestartsFromTheBeginning(t *testing.T) {
 		t.Fatalf("outcomes = %+v, want a failed attempt, then a completed one", out)
 	}
 	es := f.journal(t, id)
-	if cps := ofType(es, jobs.TypeCheckpoint); len(cps) != 0 {
+	if cps := ofType(es, client.TypeCheckpoint); len(cps) != 0 {
 		t.Errorf("%d checkpoints appended; a run with a document extract yields none", len(cps))
 	}
 	first := f.embeddings()[:out[1].embeddings]
@@ -611,7 +611,7 @@ func TestWorker_AJobWithADocumentExtractRestartsFromTheBeginning(t *testing.T) {
 		}
 	}
 	completed := es[len(es)-1]
-	if completed.Type != jobs.TypeCompleted {
+	if completed.Type != client.TypeCompleted {
 		t.Fatalf("the last event is %s, want completed", completed.Type)
 	}
 	m := decodeData[client.Manifest](t, completed)
@@ -635,7 +635,7 @@ func TestWorker_FinalComesFromTheWorkersLastDelivery(t *testing.T) {
 	if len(out) != 2 || out[0].err == nil || out[1].err != nil {
 		t.Fatalf("outcomes = %+v, want the first attempt to stop on the failure and the final one to complete past it", out)
 	}
-	if got := types(f.journal(t, id)); got[len(got)-1] != jobs.TypeCompleted {
+	if got := types(f.journal(t, id)); got[len(got)-1] != client.TypeCompleted {
 		t.Errorf("events = %v, want completed last", got)
 	}
 }
@@ -651,7 +651,7 @@ func TestWorker_APermanentErrorReturnsAsPermanent(t *testing.T) {
 	if len(out) != 1 || !event.IsPermanent(out[0].err) {
 		t.Fatalf("outcomes = %+v, want one permanent error", out)
 	}
-	if es := f.journal(t, id); len(ofType(es, jobs.TypeAttemptFailed)) != 0 {
+	if es := f.journal(t, id); len(ofType(es, client.TypeAttemptFailed)) != 0 {
 		t.Errorf("events = %v, want no attempt.failed", types(es))
 	}
 }
@@ -664,7 +664,7 @@ func TestWorker_AMissingInputReturnsAsPermanent(t *testing.T) {
 	if len(out) != 1 || !event.IsPermanent(out[0].err) || !errors.Is(out[0].err, jobs.ErrInputMissing) {
 		t.Fatalf("outcomes = %+v, want one permanent ErrInputMissing", out)
 	}
-	if es := f.journal(t, id); !slices.Equal(types(es), []string{jobs.TypeQueued, jobs.TypeStarted}) {
+	if es := f.journal(t, id); !slices.Equal(types(es), []string{client.TypeQueued, client.TypeStarted}) {
 		t.Errorf("events = %v, want queued and started alone", types(es))
 	}
 }
@@ -686,11 +686,11 @@ func TestWorker_AFullDiskFailsTheAttemptAsTransient(t *testing.T) {
 		t.Fatalf("outcomes = %+v, want a transient ENOSPC, then the job completed", out)
 	}
 	es := f.journal(t, id)
-	failures := ofType(es, jobs.TypeAttemptFailed)
+	failures := ofType(es, client.TypeAttemptFailed)
 	if len(failures) != 1 {
 		t.Fatalf("events = %v, want one attempt.failed", types(es))
 	}
-	causedBy(t, failures[0], ofType(es, jobs.TypeStarted)[0].ID)
+	causedBy(t, failures[0], ofType(es, client.TypeStarted)[0].ID)
 	if d := decodeData[client.AttemptFailed](t, failures[0]); d.Attempt != 1 || !strings.Contains(d.Error, syscall.ENOSPC.Error()) {
 		t.Errorf("attempt.failed = %+v, want attempt 1 with the full disk's error", d)
 	}
@@ -741,7 +741,7 @@ func TestWorker_ADrainWithDeliveriesLeftAppendsAttemptFailed(t *testing.T) {
 		t.Fatalf("Handle = %v, want a transient error", handled)
 	}
 	es := f.journal(t, id)
-	failures := ofType(es, jobs.TypeAttemptFailed)
+	failures := ofType(es, client.TypeAttemptFailed)
 	if len(failures) != 1 {
 		t.Fatalf("events = %v, want one attempt.failed appended after the delivery's context ended", types(es))
 	}
@@ -762,7 +762,7 @@ func TestWorker_TheLastDeliveryAppendsNoAttemptFailed(t *testing.T) {
 	if out[0].err == nil || event.IsPermanent(out[0].err) {
 		t.Fatalf("Handle = %v, want a transient error", out[0].err)
 	}
-	if es := f.journal(t, id); !slices.Equal(types(es), []string{jobs.TypeQueued, jobs.TypeStarted}) {
+	if es := f.journal(t, id); !slices.Equal(types(es), []string{client.TypeQueued, client.TypeStarted}) {
 		t.Errorf("events = %v, want queued and started alone", types(es))
 	}
 }
@@ -908,12 +908,12 @@ func TestWorker_ACancelDuringTheRunEndsItCancelled(t *testing.T) {
 		t.Errorf("GetJob state = %s, want cancelled", got.State)
 	}
 	es := f.journal(t, id)
-	requests, cancels := ofType(es, jobs.TypeCancelRequested), ofType(es, jobs.TypeCancelled)
-	if len(requests) != 1 || len(cancels) != 1 || es[len(es)-1].Type != jobs.TypeCancelled {
+	requests, cancels := ofType(es, client.TypeCancelRequested), ofType(es, client.TypeCancelled)
+	if len(requests) != 1 || len(cancels) != 1 || es[len(es)-1].Type != client.TypeCancelled {
 		t.Fatalf("events = %v, want one cancel_requested, then cancelled last", types(es))
 	}
 	causedBy(t, cancels[0], requests[0].ID)
-	if failures := ofType(es, jobs.TypeAttemptFailed); len(failures) != 0 {
+	if failures := ofType(es, client.TypeAttemptFailed); len(failures) != 0 {
 		t.Errorf("events = %v, want no attempt.failed", types(es))
 	}
 	noLeak(t, j)
@@ -962,10 +962,10 @@ func TestWorker_ARefusedAppendReDecidesFromTheStoredJob(t *testing.T) {
 		cancel   bool
 		appended string
 	}{
-		{"cancel at a checkpoint", jobs.TypeCheckpoint, true, jobs.TypeCancelled},
-		{"cancel at completed", jobs.TypeCompleted, true, jobs.TypeCancelled},
-		{"newer started at a checkpoint", jobs.TypeCheckpoint, false, ""},
-		{"newer started at completed", jobs.TypeCompleted, false, ""},
+		{"cancel at a checkpoint", client.TypeCheckpoint, true, client.TypeCancelled},
+		{"cancel at completed", client.TypeCompleted, true, client.TypeCancelled},
+		{"newer started at a checkpoint", client.TypeCheckpoint, false, ""},
+		{"newer started at completed", client.TypeCompleted, false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, j := newFencingFixture(t, followSilent)
@@ -982,7 +982,7 @@ func TestWorker_ARefusedAppendReDecidesFromTheStoredJob(t *testing.T) {
 						if err := other.Cancel(context.Background(), id); err != nil {
 							t.Errorf("CancelJob: %v", err)
 						}
-						landed = ofType(f.journal(t, id), jobs.TypeCancelRequested)[0]
+						landed = ofType(f.journal(t, id), client.TypeCancelRequested)[0]
 						return
 					}
 					a, err := other.Append(context.Background(), id, func(jobs.Job) (event.Event, error) { return started(t, 2), nil })
@@ -1027,7 +1027,7 @@ func TestWorker_AFollowThatEndsOrFallsSilentLeavesTheRunGoing(t *testing.T) {
 			if err := f.handle(t, f.worker(t), id); err != nil {
 				t.Fatalf("Handle = %v, want the job acknowledged", err)
 			}
-			if es := f.journal(t, id); es[len(es)-1].Type != jobs.TypeCompleted {
+			if es := f.journal(t, id); es[len(es)-1].Type != client.TypeCompleted {
 				t.Errorf("events = %v, want completed last", types(es))
 			}
 			noLeak(t, j)
@@ -1043,8 +1043,8 @@ func deadLettered(ctx context.Context, attempts int, lastErr string) context.Con
 
 func failedOf(t *testing.T, es []event.Event) event.Event {
 	t.Helper()
-	failed := ofType(es, jobs.TypeFailed)
-	if len(failed) != 1 || es[len(es)-1].Type != jobs.TypeFailed {
+	failed := ofType(es, client.TypeFailed)
+	if len(failed) != 1 || es[len(es)-1].Type != client.TypeFailed {
 		t.Fatalf("events = %v, want failed appended last, once", types(es))
 	}
 	return failed[0]
@@ -1054,7 +1054,7 @@ func TestDeadLetters_FailsTheJobCausedByItsLastStarted(t *testing.T) {
 	f := newWorkFixture(t)
 	id := f.submit(t, served, messages(1), nil, true)
 	mustAppend(t, f.root, id, started(t, 1))
-	mustAppend(t, f.root, id, event.Event{Type: jobs.TypeAttemptFailed, Data: data(t, client.AttemptFailed{Attempt: 1, Error: "busy"})})
+	mustAppend(t, f.root, id, event.Event{Type: client.TypeAttemptFailed, Data: data(t, client.AttemptFailed{Attempt: 1, Error: "busy"})})
 	last := mustAppend(t, f.root, id, started(t, 2))
 
 	err := jobs.NewDeadLetters(f.root).Handle(deadLettered(t.Context(), 2, "embeddings: timeout"), jobs.Work{Job: id})
@@ -1092,7 +1092,7 @@ func TestDeadLetters_AJobThatNeverStartedFailsWithNoCausation(t *testing.T) {
 				t.Fatalf("Handle = %v, want the dead letter acknowledged", err)
 			}
 			failed := failedOf(t, f.journal(t, id))
-			if cause, ok := failed.Extensions[jobs.ExtCausation]; ok {
+			if cause, ok := failed.Extensions[client.ExtCausation]; ok {
 				t.Errorf("failed causationid = %q, want none", cause)
 			}
 			if d := decodeData[client.Failed](t, failed); d.Attempt != 5 || d.Error != tc.want {
@@ -1109,10 +1109,10 @@ func TestDeadLetters_AnEndedJobIsAcknowledgedAndNothingAppended(t *testing.T) {
 	}{
 		{"completed", func(t *testing.T, root *jobs.Service, id string) {
 			mustAppend(t, root, id, started(t, 1))
-			mustAppend(t, root, id, event.Event{Type: jobs.TypeCompleted, Data: data(t, client.Manifest{})})
+			mustAppend(t, root, id, event.Event{Type: client.TypeCompleted, Data: data(t, client.Manifest{})})
 		}},
 		{"failed", func(t *testing.T, root *jobs.Service, id string) {
-			mustAppend(t, root, id, event.Event{Type: jobs.TypeFailed, Data: data(t, client.Failed{Attempt: 5, Error: "busy"})})
+			mustAppend(t, root, id, event.Event{Type: client.TypeFailed, Data: data(t, client.Failed{Attempt: 5, Error: "busy"})})
 		}},
 		{"cancelled", func(t *testing.T, root *jobs.Service, id string) {
 			if err := root.Cancel(t.Context(), id); err != nil {
@@ -1144,7 +1144,7 @@ func TestDeadLetters_ARefusedAppendReDecidesFromTheStoredJob(t *testing.T) {
 	}{
 		{"a newer started", func(t *testing.T) event.Event { return started(t, 2) }, true},
 		{"completed", func(t *testing.T) event.Event {
-			return event.Event{Type: jobs.TypeCompleted, Data: data(t, client.Manifest{})}
+			return event.Event{Type: client.TypeCompleted, Data: data(t, client.Manifest{})}
 		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1155,7 +1155,7 @@ func TestDeadLetters_ARefusedAppendReDecidesFromTheStoredJob(t *testing.T) {
 			var landed event.Event
 			var once sync.Once
 			j.inject = func(e event.Event) {
-				if e.Type != jobs.TypeFailed {
+				if e.Type != client.TypeFailed {
 					return
 				}
 				once.Do(func() { landed = mustAppend(t, other, id, tc.landed(t)).Event })
@@ -1171,7 +1171,7 @@ func TestDeadLetters_ARefusedAppendReDecidesFromTheStoredJob(t *testing.T) {
 				}
 				return
 			}
-			if len(rest) != 1 || rest[0].Type != jobs.TypeFailed {
+			if len(rest) != 1 || rest[0].Type != client.TypeFailed {
 				t.Fatalf("events after the newer started = %v, want failed alone", types(rest))
 			}
 			causedBy(t, rest[0], landed.ID)
@@ -1211,7 +1211,7 @@ func TestDeadLetters_RefusesAsPermanentOrReturnsAsTransient(t *testing.T) {
 	if broken.appends.Load() == 0 {
 		t.Error("Handle never tried the append")
 	}
-	if es := f.journal(t, id); len(ofType(es, jobs.TypeFailed)) != 0 {
+	if es := f.journal(t, id); len(ofType(es, client.TypeFailed)) != 0 {
 		t.Errorf("events = %v, want no failed", types(es))
 	}
 }
@@ -1295,7 +1295,7 @@ func TestDeadLetters_APermanentlyFailingJobReachesFailedCausedByItsStarted(t *te
 			}
 			es := f.journal(t, id)
 			failed := failedOf(t, es)
-			causedBy(t, failed, ofType(es, jobs.TypeStarted)[0].ID)
+			causedBy(t, failed, ofType(es, client.TypeStarted)[0].ID)
 			if d := decodeData[client.Failed](t, failed); d.Attempt != 1 {
 				t.Errorf("failed attempt = %d, want 1", d.Attempt)
 			}
@@ -1324,10 +1324,10 @@ func TestDeadLetters_AJobWhoseProfileWasNeverServedReachesFailedWithNoCausation(
 		t.Errorf("GetJob state = %s, want failed", got.State)
 	}
 	es := f.journal(t, id)
-	if want := []string{jobs.TypeQueued, jobs.TypeFailed}; !slices.Equal(types(es), want) {
+	if want := []string{client.TypeQueued, client.TypeFailed}; !slices.Equal(types(es), want) {
 		t.Fatalf("events = %v, want %v", types(es), want)
 	}
-	if cause, ok := es[1].Extensions[jobs.ExtCausation]; ok {
+	if cause, ok := es[1].Extensions[client.ExtCausation]; ok {
 		t.Errorf("failed causationid = %q, want none", cause)
 	}
 	if d := decodeData[client.Failed](t, es[1]); d.Attempt != 2 || !strings.Contains(d.Error, jobs.ErrUnserved.Error()) {

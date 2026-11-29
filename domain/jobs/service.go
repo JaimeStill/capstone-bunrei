@@ -179,9 +179,9 @@ func (s *Service) stamp(j Job, e event.Event) (event.Event, error) {
 	if ext == nil {
 		ext = map[string]string{}
 	}
-	ext[ExtCorrelation] = j.ID
-	ext[ExtSequence] = strconv.FormatUint(j.Sequence+1, 10)
-	ext[ExtLayer] = layer
+	ext[client.ExtCorrelation] = j.ID
+	ext[client.ExtSequence] = strconv.FormatUint(j.Sequence+1, 10)
+	ext[client.ExtLayer] = layer
 	e.Extensions = ext
 	e.DataContentType, e.DataSchema = "", ""
 	if len(e.Data) > 0 {
@@ -233,7 +233,7 @@ func (s *Service) Cancel(ctx context.Context, id string) error {
 		case j.CancelRequested:
 			return event.Event{}, errRequested
 		}
-		return event.Event{Type: TypeCancelRequested}, nil
+		return event.Event{Type: client.TypeCancelRequested}, nil
 	})
 	if err != nil && !errors.Is(err, errRequested) {
 		return err
@@ -242,7 +242,7 @@ func (s *Service) Cancel(ctx context.Context, id string) error {
 		if j.State != client.StateQueued {
 			return event.Event{}, errNotQueued
 		}
-		return event.Event{Type: TypeCancelled, Extensions: map[string]string{ExtCausation: j.cancelRequest}}, nil
+		return event.Event{Type: client.TypeCancelled, Extensions: map[string]string{client.ExtCausation: j.cancelRequest}}, nil
 	})
 	if errors.Is(err, errNotQueued) || errors.Is(err, ErrEnded) {
 		return nil

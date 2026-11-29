@@ -168,10 +168,10 @@ func (w *Worker) follow(ctx context.Context, a attempt, stop context.CancelCause
 			return
 		}
 		switch entry.Event.Type {
-		case TypeCancelRequested:
+		case client.TypeCancelRequested:
 			stop(errCancelled)
 			return
-		case TypeStarted:
+		case client.TypeStarted:
 			stop(errSuperseded)
 			return
 		}
@@ -204,19 +204,19 @@ func (w *Worker) start(ctx context.Context, id string) (attempt, bool, error) {
 		case j.Sequence == 0:
 			return event.Event{}, fmt.Errorf("job %s: %w", id, ErrNotFound)
 		case j.CancelRequested:
-			return event.Event{Type: TypeCancelled, Extensions: map[string]string{ExtCausation: j.cancelRequest}}, nil
+			return event.Event{Type: client.TypeCancelled, Extensions: map[string]string{client.ExtCausation: j.cancelRequest}}, nil
 		}
 		a.runner = resolved.Runner
 		data, err := json.Marshal(client.Started{Attempt: a.number, Replica: w.cfg.Replica, Profile: resolved.Profile})
 		if err != nil {
 			return event.Event{}, fmt.Errorf("job %s: started: %w", id, err)
 		}
-		return event.Event{Type: TypeStarted, Data: data, Extensions: map[string]string{ExtCausation: j.queuedEvent}}, nil
+		return event.Event{Type: client.TypeStarted, Data: data, Extensions: map[string]string{client.ExtCausation: j.queuedEvent}}, nil
 	})
 	if err != nil {
 		return attempt{}, false, err
 	}
-	if appended.Event.Type != TypeStarted {
+	if appended.Event.Type != client.TypeStarted {
 		return attempt{}, false, nil
 	}
 	a.job, a.started, a.seq, a.index = appended.Job, appended.Event.ID, appended.Sequence, len(appended.Job.Attempts)-1
@@ -240,7 +240,7 @@ func (w *Worker) run(ctx context.Context, a attempt) (*job.Done, error) {
 		case err != nil:
 			return nil, fmt.Errorf("job %s: %w", a.job.ID, err)
 		case u.Checkpoint != nil:
-			if err := w.append(ctx, a, TypeCheckpoint, u.Checkpoint); err != nil {
+			if err := w.append(ctx, a, client.TypeCheckpoint, u.Checkpoint); err != nil {
 				return nil, err
 			}
 		case u.Done != nil:
@@ -268,7 +268,7 @@ func (w *Worker) end(ctx context.Context, a attempt, done *job.Done, err error) 
 	}
 	failCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), w.bound)
 	defer cancel()
-	ferr := w.append(failCtx, a, TypeAttemptFailed, client.AttemptFailed{Attempt: a.number, Error: err.Error()})
+	ferr := w.append(failCtx, a, client.TypeAttemptFailed, client.AttemptFailed{Attempt: a.number, Error: err.Error()})
 	switch {
 	case errors.Is(ferr, errFenced):
 		return w.fence(failCtx, a)
@@ -292,7 +292,7 @@ func (w *Worker) complete(ctx context.Context, a attempt, done *job.Done) error 
 	return w.guarded(ctx, a, func(j Job) (event.Event, error) {
 		m := j.Results()
 		m.Attempts[a.index].Done = done
-		return a.event(TypeCompleted, m)
+		return a.event(client.TypeCompleted, m)
 	})
 }
 
@@ -302,7 +302,7 @@ func (w *Worker) append(ctx context.Context, a attempt, typ string, v any) error
 
 func (w *Worker) guarded(ctx context.Context, a attempt, decide Decide) error {
 	appended, err := w.root.Append(ctx, a.job.ID, a.guard(decide))
-	if err == nil && appended.Event.Type == TypeCancelled {
+	if err == nil && appended.Event.Type == client.TypeCancelled {
 		return fmt.Errorf("job %s: %w", a.job.ID, errCancelled)
 	}
 	return err
@@ -314,7 +314,7 @@ func (a attempt) guard(decide Decide) Decide {
 		case len(j.Attempts)-1 != a.index:
 			return event.Event{}, fmt.Errorf("job %s: %w", a.job.ID, errSuperseded)
 		case j.CancelRequested:
-			return event.Event{Type: TypeCancelled, Extensions: map[string]string{ExtCausation: j.cancelRequest}}, nil
+			return event.Event{Type: client.TypeCancelled, Extensions: map[string]string{client.ExtCausation: j.cancelRequest}}, nil
 		}
 		return decide(j)
 	}
@@ -325,7 +325,7 @@ func (a attempt) event(typ string, v any) (event.Event, error) {
 	if err != nil {
 		return event.Event{}, fmt.Errorf("job %s: %s: %w", a.job.ID, typ, err)
 	}
-	return event.Event{Type: typ, Data: data, Extensions: map[string]string{ExtCausation: a.started}}, nil
+	return event.Event{Type: typ, Data: data, Extensions: map[string]string{client.ExtCausation: a.started}}, nil
 }
 
 const noOutcome = "the job's last attempt ended with no outcome"
@@ -375,9 +375,9 @@ func (d *DeadLetters) Handle(ctx context.Context, work Work) error {
 		if j.Sequence == 0 {
 			return event.Event{}, fmt.Errorf("job %s: %w", work.Job, ErrNotFound)
 		}
-		e := event.Event{Type: TypeFailed, Data: data}
+		e := event.Event{Type: client.TypeFailed, Data: data}
 		if j.startedEvent != "" {
-			e.Extensions = map[string]string{ExtCausation: j.startedEvent}
+			e.Extensions = map[string]string{client.ExtCausation: j.startedEvent}
 		}
 		return e, nil
 	})
