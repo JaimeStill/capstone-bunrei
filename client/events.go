@@ -1,10 +1,9 @@
 package client
 
 // The job's 13 event types, each bunrei.job. followed by its name. The data each carries is
-// [Queued], [Started], [Manifest],
-// [AttemptFailed], and [Failed]; docproc's dispatch.Event for a part, an output, and a warning;
-// docinfer's Inference and Batch; and docinfer job's Checkpoint. TypeCancelRequested and
-// TypeCancelled carry no data.
+// [Queued], [Started], [Manifest], [AttemptFailed], and [Failed]; docproc's dispatch.Event for a
+// part, an output, and a warning; docinfer's Inference and Batch; and the Checkpoint of docinfer's
+// job package. TypeCancelRequested and TypeCancelled carry no data.
 const (
 	TypeQueued          = "bunrei.job.queued"
 	TypeStarted         = "bunrei.job.started"

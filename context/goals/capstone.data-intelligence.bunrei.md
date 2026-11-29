@@ -146,7 +146,7 @@ tally, and `client/v0.4.0` releases them.
 
 ## Progress
 
-slices 6/6 committed · standards — · spec — · editor —
+slices 6/6 committed · standards ✓ · spec ✓ · editor ✓
 - slice 2: the fence still appends through `Append` (reads from 0), once per fenced attempt; the
   held fold lacks the events the follow saw.
 - slice 4: the integration fixture is a UTF-16LE text with a lone surrogate (a warning, no child
@@ -155,8 +155,11 @@ slices 6/6 committed · standards — · spec — · editor —
 
 ## Decisions
 
-- capstone: contracts (`chunks`, `protocol`, `events`) are designed in `.foundation` at capstone-data-intelligence; Bunrei and Mikoshi build against them, and a task that reads one opens its summary with "Waits on".
-- capstone: items join contexts by reference and a context covers its descendants; chunks and embeddings stay keyed by content and carry no context.
+- capstone: contracts (`chunks`, `protocol`, `events`) are designed in `.foundation` at
+  capstone-data-intelligence; Bunrei and Mikoshi build against them, and a task that reads one opens
+  its summary with "Waits on".
+- capstone: items join contexts by reference and a context covers its descendants; chunks and
+  embeddings stay keyed by content and carry no context.
 - metadata-text: Skype conversation records are not rendered (backlog).
 - text-layer: a page's text layer stands in for its vision text when it holds at least the
   threshold's words, a word being a run of letters or digits. A page with no layer always goes
@@ -172,14 +175,10 @@ slices 6/6 committed · standards — · spec — · editor —
 - messaging-work-queue: a work-queue stream takes one worker group per subject, so two kinds of
   work need two queues.
 - state: GetJob finds no job past BUNREI_JOBS's 30 days.
-- state: the job root's callers pass UUID job IDs and set `causationid`; `Append` folds the
-  decided event before appending, so one the fold can't apply appends nothing, and retries an
-  unknown outcome itself (3 times); its subject prefix is `nats.prefix`, through `Options.Prefix`.
 - state: blob objects expire through the root-level `expiry` package (no library pages a storage
   prefix by age) on go-database's `sweep`; startup refuses a content or input age at or below the
   renew age. Rejected a bucket lifecycle rule (docproc/storage's recommendation): go-storage can't
   set one, the stack creates no bucket, SeaweedFS support unconfirmed.
-- state: in-order delivery within a group goes to `event-stream`.
 - document-extraction: docinfer's `Options` carries `Document` and `Timeline` as optional
   `*Extract`s beside the per-source `Extract`, each with its own prompt and schema; Bunrei's
   Submit, CompleteUpload, and `queued` carry all three (`api`). Rejected a scope setting on one
@@ -187,8 +186,8 @@ slices 6/6 committed · standards — · spec — · editor —
 - document-extraction: a text past `Extraction.WindowRunes` is windowed by `chunk.Splitter` and
   combined by repeated calls with the same Extract under a fixed combine instruction, every call
   cached by its own input's SHA-256. A rune bound, since the gateway can't tokenize for `agent`.
-  No default. Rejected Athena's 10,000-character truncation,
-  marking long texts incomplete, and langchaingo's map-reduce chain.
+  No default. Rejected Athena's 10,000-character truncation, marking long texts incomplete, and
+  langchaingo's map-reduce chain.
 - document-extraction: `job` yields no checkpoint while `Document` is set, so such a job restarts
   from the beginning. Rejected carrying text SHA-256s in `Checkpoint`.
 - api: Bunrei's own Commands and Queries refuse with `client`'s
@@ -200,9 +199,6 @@ slices 6/6 committed · standards — · spec — · editor —
 - profiles: `layer_words` keeps its name everywhere; rejected renaming it.
 - messaging-follow: a lost stream never surfaces as an error from Follow on nats, so a job whose
   stream is gone fails at its own next `Append`. Rejected: a bounded `MaxResetAttempts`.
-- jobs: the worker appends only `started`, `checkpoint`, `attempt.failed`, `completed`, `failed`,
-  and `cancelled`; `event-stream` appends parts, outputs, warnings, inferences, and batches, and
-  until then `completed` counts no batches.
 - jobs: fencing follows the job's subject through `Journal.Follow`, headers only. Rejected:
   polling `Read`, a KV watch, a core NATS subscription, cancellation on the queue's delivery
   context.
@@ -228,24 +224,14 @@ slices 6/6 committed · standards — · spec — · editor —
   docinfer is unchanged. `standard@v1` keeps today's vision prompt as its instructions, so the
   cache still hits. A vision specification needs `standard@v2` and a new acceptance run.
   Rejected: a specification in code (herald's way), and a specification field in docinfer.
-- event-stream: the worker mints a part event's ID per attempt, as a UUIDv7.
-  - A `causationid` can name a part event its attempt never appended, because the attempt failed,
-    was fenced, or died first. Lineage then falls back to the part's ID and parent.
-  - A resumed attempt re-emits what it replays, and consumers de-duplicate on source and docproc's
-    part ID.
-- event-stream: everything that crosses Bunrei's boundary lives in `client`, and `domain/jobs`
-  keeps no copy:
-  - the 13 event type names and the 6 extension names;
-  - the manifest tally (a SHA-256 over each batch digest, each prefixed by its length as 8
-    big-endian bytes, and chunk counts summed).
-
-  The check fails when `client` requires the root module.
+- event-stream: everything that crosses Bunrei's boundary lives in `client`, including the event
+  type and extension names and the manifest tally, and `domain/jobs` keeps no copy. The check
+  fails when `client` requires the root module.
 - event-stream: each profile keeps its docinfer `batch_bytes`, and startup refuses a value over
   768 KiB. Rejected: one value shared by all profiles.
 - event-stream: a consumer reads a job in order through `Journal.Read` and `Journal.Follow` on
   that job's subject. Mikoshi's `ingest` follows each job it submits. No go-messaging work is
-  needed. This retires the `state:` Decision "in-order delivery within a group goes to
-  `event-stream`".
+  needed.
 - event-stream: an attempt appends on its held fold and last sequence, and reads the subject only
   after a conflict. Rejected: re-reading from sequence 0 on each append.
 
@@ -262,19 +248,19 @@ slices 6/6 committed · standards — · spec — · editor —
   Bunrei (docinfer's `docs/acceptance.md`, "The layer-word threshold"); Bunrei's
   `Extraction.WindowRunes` 100,000; hosts build through docinfer's `profile` package; the `prompts:`
   Decisions' per-stage specification and default instructions (`prompt`), `standard@v1` unchanged.
-  "Bunrei", detail "State": BUNREI_JOBS 30 days, BUNREI_WORK no max age; `content/` 67 days (renewed after
-  7), `input/` 30, `upload/` twice the 24-hour upload lifetime; docproc's index 30, outbox and inbox
-  7; a sweep reactor deletes each past its age, blobs by prefix; no BUNREI_UPLOADS. "API": routes
-  under `/api`; uploads are PostgreSQL rows over blob chunks; `client` tags from `client/v0.1.0`.
-  "Models and stages": an active override replaces a stage's default instructions, resolved at
-  each attempt's start (Bunrei's `docs/prompt-overrides.md`); `started` records the composed
-  prompt. "Tool packaging": the image holds poppler-utils 22.02+ (pdfinfo, pdftotext, pdfdetach)
-  and ImageMagick 7.1+ (magick); deployments supply the database
-  password, storage key, and `AI_GATEWAY_TOKEN` as secrets (README, "Configuration") and a
-  `work_dir` volume of `workers` × `max_bytes` plus tool scratch, outside /tmp's quota
-  (`docs/configuration.md`). "Distribution": per-replica `Bounds` (vision 4, transcription 32,
-  extraction 4, embeddings 4) cap the bulk key; each replica runs `workers` work workers plus a
-  dead-letter worker; another finishes a killed replica's job from cache.
+  "Bunrei", detail "State": BUNREI_JOBS 30 days, BUNREI_WORK no max age; `content/` 67 days (renewed
+  after 7), `input/` 30, `upload/` twice the 24-hour upload lifetime; docproc's index 30, outbox and
+  inbox 7; a sweep reactor deletes each past its age, blobs by prefix; no BUNREI_UPLOADS. "API":
+  routes under `/api`; uploads are PostgreSQL rows over blob chunks; `client` tags from
+  `client/v0.1.0`. "Models and stages": an active override replaces a stage's default instructions,
+  resolved at each attempt's start (Bunrei's `docs/prompt-overrides.md`); `started` records the
+  composed prompt. "Tool packaging": the image holds poppler-utils 22.02+ (pdfinfo, pdftotext,
+  pdfdetach) and ImageMagick 7.1+ (magick); deployments supply the database password, storage key,
+  and `AI_GATEWAY_TOKEN` as secrets (README, "Configuration") and a `work_dir` volume of `workers` ×
+  `max_bytes` plus tool scratch, outside /tmp's quota (`docs/configuration.md`). "Distribution":
+  per-replica `Bounds` (vision 4, transcription 32, extraction 4, embeddings 4) cap the bulk key;
+  each replica runs `workers` work workers plus a dead-letter worker; another finishes a killed
+  replica's job from cache.
 - capstone-data-intelligence · `context/chunks.md`, "Fields" and "Source occurrence": a source's
   text SHA-256 is its `sha256`, else its `output`'s; a metadata source may carry the record output
   it renders, whose `sha256` is the record's; links move to docinfer v0.4.0 and docproc v0.10.0.
@@ -303,14 +289,14 @@ slices 6/6 committed · standards — · spec — · editor —
   `docinfer.Options.Final` comes from `messaging.Worker.Final`. "Fencing": `Journal.Follow`. "A dead
   last delivery" closes: the queue dead-letters past `MaxDeliver` without running the handler;
   Bunrei's dead-letter worker appends `failed` from `bunrei.work.dead` and parks its own on
-  `bunrei.work.dead.parked`, both on BUNREI_WORK . "Requests to go-messaging":
-  v0.4.0's `messaging.Journal` meets "A publish on a subject the caller names" with a guarded append
-  and bounded read; per-subject `Read`/`Follow` meet the rest. "State and subjects": keys `content/ab/<sha256>` and `input/ab/<sha256>`
-  (docproc/storage's layout), upload chunks `upload/<upload>/<offset>/<append id>`; PostgreSQL holds
-  upload and submission tables; no BUNREI_UPLOADS; the retentions above; Bunrei's sweep replaces
-  "The host sweeps content by age"; drop "The names and retentions are the `state` task's".
-  "Assumptions": the `settings.Run` one holds (Bunrei's `docproc` block), and its dispatcher needs a
-  consumer-provisioned `work_dir`.
+  `bunrei.work.dead.parked`, both on BUNREI_WORK. "Requests to go-messaging": v0.4.0's
+  `messaging.Journal` meets "A publish on a subject the caller names" with a guarded append and
+  bounded read; per-subject `Read`/`Follow` meet the rest. "State and subjects": keys
+  `content/ab/<sha256>` and `input/ab/<sha256>` (docproc/storage's layout), upload chunks
+  `upload/<upload>/<offset>/<append id>`; PostgreSQL holds upload and submission tables; no
+  BUNREI_UPLOADS; the retentions above; Bunrei's sweep replaces "The host sweeps content by age";
+  drop "The names and retentions are the `state` task's". "Assumptions": the `settings.Run` one
+  holds (Bunrei's `docproc` block), and its dispatcher needs a consumer-provisioned `work_dir`.
 - capstone-data-intelligence · `context/protocol.md` ("Ownership", "The client module") and
   `context/events.md` ("Ownership"): `state` creates `client` with the job types; `api` completes
   and releases it; `client` requires docinfer v0.6.0 and docproc v0.10.0, and its `Version`, `1`, is
@@ -318,25 +304,28 @@ slices 6/6 committed · standards — · spec — · editor —
   "Ownership": uploads are PostgreSQL rows over blob chunks. `protocol.md`, `events.md`,
   `athena.md`: the `document-extraction:` Decisions' scopes (docinfer v0.6.0) and three extracts,
   under the 256 KiB cap; `inference` carries `scope`. `events.md`, "Lineage and layer": `failed` may
-  lack `causationid`, or name an unappended part event (`event-stream:` Decisions). "Result batches": `batch_bytes` at most 768 KiB. `protocol.md`: `api`'s 409s, problem URNs, base64 Submit, and upload's
-  problems; `profiles`' 422 `unknown-profile`; `client/v0.2.0`, `client/v0.3.0`, then `client/v0.4.0`
-  as Bunrei's `client/CHANGELOG.md` lists;
+  lack `causationid`, or name an unappended part event (Bunrei's `docs/events.md`). "Result
+  batches": `batch_bytes` at most 768 KiB. `protocol.md`: `api`'s 409s, problem URNs, base64 Submit,
+  and upload's problems; `profiles`' 422 `unknown-profile`; `client/v0.2.0` through `client/v0.4.0`
+  (event, extension, and layer names, `Source`, `Tally`) as Bunrei's `client/CHANGELOG.md` lists;
   "Profiles and extraction": the `prompts:` Decisions' prompt split and immutability.
 - coordinator · roadmap: `state`'s summary drops "uploads"; in
-  `capstone.data-intelligence.mikoshi.toml`, `ingest` follows each job's subject, `agent-prompt` builds Mikoshi's own
-  store on the `prompts:` Decisions' split and immutability, and `admin-overlay` reads each pair
-  through Bunrei's GetCurrentPrompt. Backlog: picture metadata beyond EXIF (IPTC, maker notes,
-  reverse geocoding); Skype conversation records (`MediaMailConversation`) as metadata text;
-  docinfer's transcription cache key omitting go-ai's default instruction ; a Mikoshi prompt-tuning view of Bunrei's overrides; atomic multi-event appends (JetStream
-  batch publish, once nats.go supports it); a Postgres `SKIP LOCKED` provider of go-messaging's
-  work-queue contract; docinfer cache retention; go-messaging's nats `Read` outliving its context
-  during ordered-consumer re-creation; consuming `bunrei.work.dead.parked`; honoring the gateway's
-  `RetryAfter`; go-core's `processtest.Process` exposing Kill or a PID, and a reactor group as one
-  lifecycle participant; a namesake node doubling its error prefix
+  `capstone.data-intelligence.mikoshi.toml`, `ingest` follows each job's subject, `agent-prompt`
+  builds Mikoshi's own store on the `prompts:` Decisions' split and immutability, and
+  `admin-overlay` reads each pair through Bunrei's GetCurrentPrompt. Backlog: picture metadata
+  beyond EXIF (IPTC, maker notes, reverse geocoding); Skype conversation records
+  (`MediaMailConversation`) as metadata text; docinfer's transcription cache key omitting go-ai's
+  default instruction; a Mikoshi prompt-tuning view of Bunrei's overrides; atomic multi-event
+  appends (JetStream batch publish, once nats.go supports it); a Postgres `SKIP LOCKED` provider of
+  go-messaging's work-queue contract; docinfer cache retention; go-messaging's nats `Read` outliving
+  its context during ordered-consumer re-creation; consuming `bunrei.work.dead.parked`; honoring the
+  gateway's `RetryAfter`; go-core's `processtest.Process` exposing Kill or a PID, and a reactor
+  group as one lifecycle participant; a namesake node doubling its error prefix
   (`pipelines: pipelines:`).
 - architecture · `principles/tool-beside-library.md`: the `profiles:` Decision on a library with
   several hosts (docinfer's `profile`). `standards/go-elemental/principles/domain-files.md`: a role
   for a work-queue handler file (`worker.go`). New `principles/association-immutability.md`: the
   `prompts:` immutability Decision as a principle, since freezing earlier locks out corrections
-  (example: Bunrei's prompt overrides). New `principles/service-client-module.md`, indexed: the `event-stream:` client-module Decision (example: Bunrei's `client`).
+  (example: Bunrei's prompt overrides). New `principles/service-client-module.md`, indexed: the
+  `event-stream:` client-module Decision (example: Bunrei's `client`).
 - capstone-mikoshi · goal record: drop the sharing question; `prompts` chose Bunrei's own store.

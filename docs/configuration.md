@@ -51,10 +51,10 @@ of profiles. Each profile has:
 - `name` and `version`, which make the versioned name a request names, such as `standard@v1`;
 - `transcription_mode`, the transcription client's mode, `route` (when unset) or `chat`;
 - `input_types`, the embedding model's input-type conventions, `{}` declaring none;
-- `settings`, docinfer's profile settings, which startup decodes and validates; the vision and
-  transcription `prompt` are each stage's default instructions, and `batch_bytes`, a result
-  batch's cap in bytes (524288, 512 KiB, in `config.json`), is at most 786432 (768 KiB), so a
-  batch event fits under NATS's 1 MB `max_payload` with room for headers;
+- `settings`, docinfer's profile settings, which startup decodes and validates. The vision and
+  transcription `prompt` are each stage's default instructions. `batch_bytes` caps a result batch
+  in bytes, 524288 (512 KiB) in `config.json`, and is at most 786432 (768 KiB), so a batch event
+  fits under NATS's 1 MB `max_payload` with room for headers;
 - `specification`, an object of `vision` and `transcription` strings, each stage's specification,
   empty when unset.
 

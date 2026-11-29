@@ -31,9 +31,10 @@
 // attempt runs the staged input through the resolved runner, keeping it to its end whatever later
 // attempts resolve, resuming after the job's last checkpoint, appends the event of each update the
 // run yields, a part, an output, a warning, an inference, a batch, or a checkpoint, none for a
-// Progress, and ends with completed, whose manifest counts every attempt's batches and carries the attempt's Done. An
-// attempt that ends otherwise returns its error, permanent when docinfer.Permanent recognizes it or
-// the input is missing, and appends attempt.failed first when the job has deliveries left.
+// Progress, and ends with completed, whose manifest counts every attempt's batches and carries the
+// attempt's Done. An attempt that ends otherwise returns its error, permanent when
+// docinfer.Permanent recognizes it or the input is missing, and appends attempt.failed first when
+// the job has deliveries left.
 //
 // Each event an attempt appends names its cause as its causationid. A part is caused by its parent
 // part's own event, and the input, which has no parent, by the attempt's started; an output, a
