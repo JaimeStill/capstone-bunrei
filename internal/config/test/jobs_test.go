@@ -54,6 +54,18 @@ func TestDocproc_FinalizeAssemblesTheRun(t *testing.T) {
 	}
 }
 
+func TestDocproc_FinalizeSofficeMemoryUnsetTakesToolMemory(t *testing.T) {
+	c := docproc(t, configtest.DocprocSettings)
+	c.Merge(new(docproc(t, `{"soffice_memory": null, "tool_memory": 1073741824}`)))
+	if err := c.Finalize(""); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+
+	if got := c.Run.Stages.LibreOfficeMemory; got != 1<<30 {
+		t.Errorf("LibreOfficeMemory = %d, want tool_memory's 1 GiB", got)
+	}
+}
+
 func TestDocproc_MergeOverlaysKeyByKey(t *testing.T) {
 	base := docproc(t, configtest.DocprocSettings)
 	overlay := docproc(t, `{"max_parts": 50, "concurrency": 4}`)
@@ -173,10 +185,6 @@ func TestDocproc_FinalizeNamesTheRefusedSource(t *testing.T) {
 		"a required key unset": {
 			file: `{"magick_disk": null}`,
 			want: "required keys unset: magick_disk",
-		},
-		"soffice_memory unset": {
-			file: `{"soffice_memory": null}`,
-			want: "required key unset: soffice_memory",
 		},
 		"soffice_memory below zero": {
 			file: `{"soffice_memory": -1}`,

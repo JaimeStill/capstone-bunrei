@@ -14,10 +14,9 @@ import (
 )
 
 // DocprocConfig is docproc's run settings: one flat JSON object of docproc's settings package's
-// keys, such as tool_memory and max_bytes, each a value as that package's Decode reads it, and
-// soffice_memory, soffice's memory bound in whole bytes, stages.Options.LibreOfficeMemory. Keys
-// holds the merged object, key by key; Finalize decodes it into Run. soffice_memory is the one key
-// Bunrei names itself: docproc's settings package is the table of every other.
+// keys, such as tool_memory and max_bytes, each a value as that package's Decode reads it. Keys
+// holds the merged object, key by key; Finalize decodes it into Run. Bunrei names no key itself:
+// docproc's settings package is the one key table.
 type DocprocConfig struct {
 	Keys map[string]json.RawMessage
 	// Run is the decoded settings, assembled in the shapes docproc's stages and dispatch take.
@@ -52,11 +51,9 @@ func (c *DocprocConfig) Merge(src *DocprocConfig) {
 // upper-cased, sets that key: its value is read as JSON, or as a JSON string when it isn't JSON,
 // so BUNREI_DOCPROC_UNIT_TIMEOUT=10m sets "10m". An empty variable sets nothing, and a variable
 // naming no docproc key is refused. A refused value is named by its source, the variable it came
-// from or else its key. Decode's refusals stand: every key but concurrency, pdf_dpi, audio_limit,
-// and output_writes is required, and a set 0 for concurrency, pdf_dpi, or output_writes is
-// refused. soffice_memory is required too, a whole number of zero or more, zero no bound, as
-// tool_memory is; Finalize sets it as Run's stages.Options.LibreOfficeMemory. An empty prefix
-// disables the overrides.
+// from or else its key. Decode's refusals stand: every key but soffice_memory, concurrency,
+// pdf_dpi, audio_limit, and output_writes is required, and a set 0 for concurrency, pdf_dpi, or
+// output_writes is refused. An empty prefix disables the overrides.
 func (c *DocprocConfig) Finalize(envPrefix string) error {
 	if c.Keys == nil {
 		c.Keys = map[string]json.RawMessage{}
@@ -82,57 +79,23 @@ func (c *DocprocConfig) Finalize(envPrefix string) error {
 			return err
 		}
 	}
-	keys := maps.Clone(c.Keys)
-	delete(keys, sofficeMemoryKey)
-	data, err := json.Marshal(keys)
+	data, err := json.Marshal(c.Keys)
 	if err != nil {
 		return err
 	}
-	sofficeMemory, sofficeErr := c.sofficeMemory()
 	s, err := settings.Decode(data)
 	if err != nil {
-		return errors.Join(c.sourced(err), sofficeErr)
-	}
-	if sofficeErr != nil {
-		return sofficeErr
+		return c.sourced(err)
 	}
 	run, err := s.Assemble()
 	if err != nil {
 		return c.sourced(err)
 	}
-	run.Stages.LibreOfficeMemory = sofficeMemory
 	c.Run = run
 	return nil
 }
 
-const sofficeMemoryKey = "soffice_memory"
-
-func (c *DocprocConfig) sofficeMemory() (int64, error) {
-	source := sofficeMemoryKey
-	if name, ok := c.Env[sofficeMemoryKey]; ok {
-		source = name
-	}
-	raw, ok := c.Keys[sofficeMemoryKey]
-	if !ok || string(raw) == "null" {
-		return 0, fmt.Errorf("required key unset: %s", sofficeMemoryKey)
-	}
-	var memory int64
-	if err := json.Unmarshal(raw, &memory); err != nil {
-		if typ, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
-			return 0, fmt.Errorf("%s: a JSON %s isn't a whole number", source, typ.Value)
-		}
-		return 0, fmt.Errorf("%s: %s isn't a whole number", source, raw)
-	}
-	if memory < 0 {
-		return 0, fmt.Errorf("%s: %d is below zero", source, memory)
-	}
-	return memory, nil
-}
-
 func isDocprocKey(key string) bool {
-	if key == sofficeMemoryKey {
-		return true
-	}
 	dec := json.NewDecoder(strings.NewReader(fmt.Sprintf(`{%q: null}`, key)))
 	dec.DisallowUnknownFields()
 	return dec.Decode(&settings.Settings{}) == nil

@@ -90,9 +90,9 @@ release, the PDF text layer read, 64M pixels a page, 2048-pixel video frames, an
 256M pixels, 1 GiB of memory, 2 GiB of map, and 8 GiB of disk.
 
 Bunrei runs every tool through docproc's exec runner, soffice included, never in a container.
-`soffice_memory` is Bunrei's own key beside docproc's: soffice's memory bound in whole bytes, in
-place of `tool_memory`, which bounds every other tool. It is required, a whole number of zero or
-more, zero no bound, as `tool_memory` is. `config.json` sets 8 GiB: soffice fails under a 4 GiB
+docproc's `soffice_memory` key is soffice's memory bound in whole bytes under the exec runner, in
+place of `tool_memory`, which bounds every other tool: a whole number of zero or more, zero no
+bound, and unset, `tool_memory`'s value. `config.json` sets 8 GiB: soffice fails under a 4 GiB
 bound.
 
 Each layer's block merges onto the one beneath it key by key, so an overlay or secrets file sets
@@ -101,9 +101,10 @@ upper-cased, overrides each key: its value is read as JSON, or as a JSON string 
 JSON, so `BUNREI_DOCPROC_MAX_PARTS=5000` sets a number and `BUNREI_DOCPROC_UNIT_TIMEOUT=10m` the
 string `"10m"`. Startup decodes the result with docproc's `settings.Decode` and refuses a value
 it refuses, naming the key, or the variable when the value came from one; startup also refuses a
-variable that names no key. Every key is required except `concurrency`, `pdf_dpi`, `audio_limit`,
-and `output_writes`, which take docproc's defaults (1, 150 DPI, 30s, and 1) when omitted. Startup
-refuses 0 for `concurrency`, `pdf_dpi`, or `output_writes`.
+variable that names no key. Every key is required except `soffice_memory`, which takes
+`tool_memory`'s value when omitted, and `concurrency`, `pdf_dpi`, `audio_limit`, and
+`output_writes`, which take docproc's defaults (1, 150 DPI, 30s, and 1). Startup refuses 0 for
+`concurrency`, `pdf_dpi`, or `output_writes`.
 
 ## Jobs
 
