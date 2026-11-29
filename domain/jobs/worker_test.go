@@ -956,7 +956,7 @@ func TestWorker_ARefusedAppendReDecidesFromTheStoredJob(t *testing.T) {
 	}
 }
 
-func TestWorker_AFollowThatEndsOnItsOwnLeavesTheRunGoing(t *testing.T) {
+func TestWorker_AFollowThatEndsOrFallsSilentLeavesTheRunGoing(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		mode followMode

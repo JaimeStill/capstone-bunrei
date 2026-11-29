@@ -24,6 +24,8 @@ var (
 	errCancelled  = fmt.Errorf("the job's cancellation is requested: %w", errFenced)
 	errSuperseded = fmt.Errorf("a newer attempt started the job: %w", errFenced)
 	errUnfenced   = errors.New("the attempt is not fenced")
+
+	errNoDeadLetter = errors.New("the delivery carries no dead letter")
 )
 
 // Runners is the lookup of a replica's docinfer job runners, one per processing profile it
@@ -319,8 +321,6 @@ func (a attempt) event(typ string, v any) (event.Event, error) {
 }
 
 const noOutcome = "the job's last attempt ended with no outcome"
-
-var errNoDeadLetter = errors.New("the delivery carries no dead letter")
 
 // DeadLetters is the dead-letter queue's handler: it ends each job the work queue dead-lettered,
 // appending failed on the job's subject through the job root.
