@@ -86,8 +86,8 @@ func (s *store) get(ctx context.Context, id string) (row, error) {
 	return r, missing(id, err)
 }
 
-func (s *store) activeFor(ctx context.Context, session sqlate.Session, profile string, stage client.Stage) (*row, error) {
-	r, err := s.active.One(ctx, session, query.Args{"profile": profile, "stage": string(stage)})
+func (s *store) activeFor(ctx context.Context, profile string, stage client.Stage) (*row, error) {
+	r, err := s.active.One(ctx, s.db, query.Args{"profile": profile, "stage": string(stage)})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -100,7 +100,7 @@ func (s *store) activeFor(ctx context.Context, session sqlate.Session, profile s
 func (s *store) actives(ctx context.Context, profile string, stages []client.Stage) (map[client.Stage]row, error) {
 	found := map[client.Stage]row{}
 	for _, stage := range stages {
-		r, err := s.activeFor(ctx, s.db, profile, stage)
+		r, err := s.activeFor(ctx, profile, stage)
 		if err != nil {
 			return nil, err
 		}
@@ -150,7 +150,7 @@ func (s *store) insert(ctx context.Context, o override) (row, error) {
 
 func (s *store) change(ctx context.Context, id string, o override) (row, error) {
 	return s.db.Transact(ctx, func(tx *sqlate.Tx) (row, error) {
-		if _, err := s.unused(ctx, tx, id); err != nil {
+		if err := s.unused(ctx, tx, id); err != nil {
 			return row{}, err
 		}
 		args := query.Args{
@@ -170,7 +170,7 @@ func (s *store) change(ctx context.Context, id string, o override) (row, error) 
 
 func (s *store) remove(ctx context.Context, id string) error {
 	_, err := s.db.Transact(ctx, func(tx *sqlate.Tx) (int64, error) {
-		if _, err := s.unused(ctx, tx, id); err != nil {
+		if err := s.unused(ctx, tx, id); err != nil {
 			return 0, err
 		}
 		return s.delete.Exec(ctx, tx, query.Args{"id": id})
@@ -178,15 +178,15 @@ func (s *store) remove(ctx context.Context, id string) error {
 	return err
 }
 
-func (s *store) unused(ctx context.Context, tx *sqlate.Tx, id string) (row, error) {
+func (s *store) unused(ctx context.Context, tx *sqlate.Tx, id string) error {
 	r, err := s.lock.One(ctx, tx, query.Args{"id": id})
 	if err != nil {
-		return row{}, missing(id, err)
+		return missing(id, err)
 	}
 	if r.Used != nil {
-		return row{}, fmt.Errorf("%w: %s, used %s", ErrUsed, id, r.Used.Format(time.RFC3339))
+		return fmt.Errorf("%w: %s, used %s", ErrUsed, id, r.Used.Format(time.RFC3339))
 	}
-	return r, nil
+	return nil
 }
 
 func (s *store) activate(ctx context.Context, id string, served func(row) error) (row, error) {

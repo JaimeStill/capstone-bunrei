@@ -185,7 +185,7 @@ func (s *Service) Current(ctx context.Context, profile string, stage client.Stag
 	if err != nil {
 		return client.CurrentPrompt{}, err
 	}
-	r, err := s.store.activeFor(ctx, s.store.db, profile, stage)
+	r, err := s.store.activeFor(ctx, profile, stage)
 	if err != nil {
 		return client.CurrentPrompt{}, fmt.Errorf("read the current prompt of %s %s: %w", profile, stage, err)
 	}
