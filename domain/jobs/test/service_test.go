@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"reflect"
 	"strings"
@@ -612,6 +613,184 @@ func TestAppend_GivesUpOnAPersistentError(t *testing.T) {
 	}
 	if j.calls != 4 {
 		t.Errorf("calls = %d, want 4: the append and 3 retries", j.calls)
+	}
+}
+
+type reads struct {
+	messaging.Journal
+	afters []uint64
+}
+
+func (r *reads) Read(ctx context.Context, subject string, after uint64) iter.Seq2[messaging.Entry, error] {
+	r.afters = append(r.afters, after)
+	return r.Journal.Read(ctx, subject, after)
+}
+
+func checkpoint(t *testing.T, after uint64) event.Event {
+	return event.Event{Type: client.TypeCheckpoint, Data: data(t, job.Checkpoint{After: after})}
+}
+
+func TestAppendFrom_AHeldFoldReadsNothing(t *testing.T) {
+	b := memory.New()
+	r := &reads{Journal: b}
+	s := newService(r)
+	id := jobID()
+	held := mustAppend(t, s, id, queued(t)).Fold
+	r.afters = nil
+	for _, e := range []event.Event{started(t, 1), batch("a", 2), checkpoint(t, 1), batch("b", 3)} {
+		a, err := s.AppendFrom(context.Background(), held, emit(e))
+		if err != nil {
+			t.Fatalf("AppendFrom %s: %v", e.Type, err)
+		}
+		if a.Sequence != held.Sequence+1 || a.Job.Sequence != held.Job.Sequence+1 {
+			t.Errorf("%s appended at %d, Sequence %d; want %d, %d", e.Type, a.Sequence, a.Job.Sequence, held.Sequence+1, held.Job.Sequence+1)
+		}
+		held = a.Fold
+	}
+	if len(r.afters) != 0 {
+		t.Errorf("read from %v, want no read", r.afters)
+	}
+	loaded, last, err := s.Load(context.Background(), id)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !reflect.DeepEqual(loaded, held.Job) || last != held.Sequence {
+		t.Errorf("Load = %+v at %d; held %+v at %d", loaded, last, held.Job, held.Sequence)
+	}
+}
+
+func TestAppendFrom_AConflictReadsOnFromTheHeldSequence(t *testing.T) {
+	b := memory.New()
+	r := &reads{Journal: b}
+	s := newService(r)
+	id := jobID()
+	mustAppend(t, s, id, queued(t))
+	held := mustAppend(t, s, id, started(t, 1)).Fold
+	otherWriter(t, b, id, event.Event{Type: client.TypeCancelRequested})
+	r.afters = nil
+
+	var seen []jobs.Job
+	a, err := s.AppendFrom(context.Background(), held, func(j jobs.Job) (event.Event, error) {
+		seen = append(seen, j)
+		if j.CancelRequested {
+			return event.Event{Type: client.TypeCancelled}, nil
+		}
+		return checkpoint(t, 1), nil
+	})
+	if err != nil {
+		t.Fatalf("AppendFrom: %v", err)
+	}
+	if !reflect.DeepEqual(r.afters, []uint64{held.Sequence}) {
+		t.Errorf("read from %v, want from the held sequence, %d, alone", r.afters, held.Sequence)
+	}
+	if len(seen) != 2 || seen[0].CancelRequested || !seen[1].CancelRequested || seen[1].Sequence != 3 {
+		t.Fatalf("decided on %d jobs, want the held one, then one with the cancel_requested folded at 3", len(seen))
+	}
+	if a.Event.Type != client.TypeCancelled || a.Sequence != 4 || a.Job.Sequence != 4 || a.Job.State != client.StateCancelled {
+		t.Errorf("appended %s at %d, Sequence %d, state %s; want cancelled at 4, 4, cancelled", a.Event.Type, a.Sequence, a.Job.Sequence, a.Job.State)
+	}
+	loaded, last, err := s.Load(context.Background(), id)
+	if err != nil || !reflect.DeepEqual(loaded, a.Job) || last != a.Sequence {
+		t.Errorf("Load = %+v at %d, %v; want the appended fold", loaded, last, err)
+	}
+}
+
+func TestAppendFrom_AConflictWithANewerStartedRefusesUnderTheGuard(t *testing.T) {
+	b := memory.New()
+	r := &reads{Journal: b}
+	s := newService(r)
+	id := jobID()
+	mustAppend(t, s, id, queued(t))
+	held := mustAppend(t, s, id, started(t, 1)).Fold
+	otherWriter(t, b, id, started(t, 2))
+	r.afters = nil
+
+	superseded := errors.New("superseded")
+	decided := 0
+	_, err := s.AppendFrom(context.Background(), held, func(j jobs.Job) (event.Event, error) {
+		decided++
+		if len(j.Attempts) != len(held.Job.Attempts) {
+			return event.Event{}, superseded
+		}
+		return checkpoint(t, 1), nil
+	})
+	if !errors.Is(err, superseded) || decided != 2 {
+		t.Errorf("AppendFrom = %v after %d decisions, want the guard's refusal after 2", err, decided)
+	}
+	if !reflect.DeepEqual(r.afters, []uint64{held.Sequence}) {
+		t.Errorf("read from %v, want from %d alone", r.afters, held.Sequence)
+	}
+	if es := events(t, b, id); len(es) != 3 {
+		t.Errorf("events = %v, want nothing appended after the other writer's started", types(es))
+	}
+}
+
+func TestAppendFrom_AnEndedHeldFoldIsRefusedReadingNothing(t *testing.T) {
+	r := &reads{Journal: memory.New()}
+	s := newService(r)
+	id := jobID()
+	mustAppend(t, s, id, queued(t))
+	held := mustAppend(t, s, id, event.Event{Type: client.TypeCancelled}).Fold
+	r.afters = nil
+	decided := false
+	_, err := s.AppendFrom(context.Background(), held, func(jobs.Job) (event.Event, error) {
+		decided = true
+		return checkpoint(t, 1), nil
+	})
+	if !errors.Is(err, jobs.ErrEnded) || decided || len(r.afters) != 0 {
+		t.Errorf("AppendFrom = %v, decided %t, read from %v; want ErrEnded, not decided, no read", err, decided, r.afters)
+	}
+}
+
+func TestAppendFrom_UnknownOutcomeRetriesFromTheHeldSequence(t *testing.T) {
+	j := &interceptor{Broker: memory.New()}
+	r := &reads{Journal: j}
+	s := newService(r)
+	id := jobID()
+	held := mustAppend(t, s, id, queued(t)).Fold
+	j.calls, r.afters = 0, nil
+	j.after = func(n int) error {
+		if n == 1 {
+			return errLostAck
+		}
+		return nil
+	}
+	a, err := s.AppendFrom(context.Background(), held, emit(started(t, 1)))
+	if err != nil {
+		t.Fatalf("AppendFrom: %v", err)
+	}
+	if j.calls != 2 || a.Sequence != 2 || a.Job.Sequence != 2 || len(r.afters) != 0 {
+		t.Errorf("calls %d, sequence %d, Sequence %d, read from %v; want 2, 2, 2, no read", j.calls, a.Sequence, a.Job.Sequence, r.afters)
+	}
+}
+
+func TestAppendFrom_InvalidHeldID(t *testing.T) {
+	s := newService(memory.New())
+	if _, err := s.AppendFrom(context.Background(), jobs.Fold{Job: jobs.Job{}}, emit(queued(t))); !errors.Is(err, jobs.ErrInvalidID) {
+		t.Errorf("AppendFrom = %v, want ErrInvalidID", err)
+	}
+}
+
+func TestAppendFrom_AHeldFoldIsAValue(t *testing.T) {
+	s := newService(memory.New())
+	id := jobID()
+	mustAppend(t, s, id, queued(t))
+	mustAppend(t, s, id, started(t, 1))
+	held := mustAppend(t, s, id, batch("a", 2)).Fold
+	before := held.Job.Results()
+
+	a, err := s.AppendFrom(context.Background(), held, emit(batch("b", 3)))
+	if err != nil {
+		t.Fatalf("AppendFrom batch: %v", err)
+	}
+	if _, err := s.AppendFrom(context.Background(), a.Fold, emit(started(t, 2))); err != nil {
+		t.Fatalf("AppendFrom started: %v", err)
+	}
+	if after := held.Job.Results(); !reflect.DeepEqual(after, before) || held.Sequence != 3 || held.Job.Sequence != 3 {
+		t.Errorf("held after appends from it = %+v at %d, want %+v at 3 as it was", after, held.Sequence, before)
+	}
+	if m := a.Job.Results(); m.Batches != 2 || m.Chunks != 5 || m.Digest != digestOf("a", "b") || len(m.Attempts) != 1 {
+		t.Errorf("folded on = %+v, want 2 batches, 5 chunks, the digest of a then b, 1 attempt", m)
 	}
 }
 

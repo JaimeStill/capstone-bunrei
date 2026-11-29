@@ -53,12 +53,19 @@ func (j Job) Results() client.Manifest {
 // batch batchdigest and batchchunks. It may carry its own id; the [Service] stamps the rest.
 type Decide func(Job) (event.Event, error)
 
-// Appended is an appended event as the [Service] stamped it, its stream sequence, and the job
-// with it folded.
-type Appended struct {
-	Event    event.Event
-	Sequence uint64
+// Fold is a job as its subject's events fold through Sequence, the stream sequence of the last
+// event folded. A Fold is a value: a copy folds on from where the original stood, and folding the
+// copy leaves the original as it was.
+type Fold struct {
 	Job      Job
+	Sequence uint64
+}
+
+// Appended is an appended event as the [Service] stamped it, and the job with it folded through
+// its stream sequence: the Fold that [Service.AppendFrom] starts the job's next append from.
+type Appended struct {
+	Event event.Event
+	Fold
 }
 
 func (j Job) apply(e event.Event) (Job, error) {

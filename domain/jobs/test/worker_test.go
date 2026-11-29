@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"iter"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -423,6 +424,24 @@ func TestWorker_RunsASubmittedDocumentToCompleted(t *testing.T) {
 	}
 	if got.Manifest == nil || got.Manifest.Attempts[0].Done == nil {
 		t.Errorf("GetJob manifest = %+v, want the completed event's", got.Manifest)
+	}
+}
+
+func TestWorker_AnAttemptAppendsOnItsHeldFold(t *testing.T) {
+	f := newWorkFixture(t)
+	id := f.submit(t, served, messages(3), nil, true)
+	r := &reads{Journal: f.broker}
+	f.root = jobs.New(r, jobs.Options{})
+
+	if err := f.handle(t, f.worker(t), id); err != nil {
+		t.Fatalf("Handle = %v, want the job acknowledged", err)
+	}
+	es := f.journal(t, id)
+	if len(ofType(es, client.TypeCheckpoint)) == 0 || es[len(es)-1].Type != client.TypeCompleted {
+		t.Fatalf("events = %v, want checkpoints, then completed", types(es))
+	}
+	if !reflect.DeepEqual(r.afters, []uint64{0}) {
+		t.Errorf("read from %v, want the load the attempt resolves on alone", r.afters)
 	}
 }
 

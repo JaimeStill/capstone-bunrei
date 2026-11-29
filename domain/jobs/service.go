@@ -100,6 +100,21 @@ func (s *Service) Append(ctx context.Context, id string, decide Decide) (Appende
 	if err != nil {
 		return Appended{}, err
 	}
+	return s.AppendFrom(ctx, Fold{Job: j, Sequence: last}, decide)
+}
+
+// AppendFrom is [Service.Append] starting from held, a fold of the job's subject through
+// held.Sequence, such as the Fold of the [Appended] the caller's last append returned: it reads
+// nothing, and asks decide from held.Job. Only after a conflict does it read the subject, from
+// held.Sequence onward, folding what it finds onto held.Job before it asks decide again. held.Job's
+// ID is the job's, and one that is no UUID is ErrInvalidID. held is a value: AppendFrom leaves it
+// as it was, and the Appended it returns carries the fold to hold next.
+func (s *Service) AppendFrom(ctx context.Context, held Fold, decide Decide) (Appended, error) {
+	id := held.Job.ID
+	if err := checkID(id); err != nil {
+		return Appended{}, err
+	}
+	j, last := held.Job, held.Sequence
 	for {
 		if j.Ended() {
 			return Appended{}, fmt.Errorf("job %s, %s: %w", id, j.State, ErrEnded)
@@ -117,7 +132,7 @@ func (s *Service) Append(ctx context.Context, id string, decide Decide) (Appende
 		}
 		seq, unknown, err := s.append(ctx, last, e)
 		if err == nil {
-			return Appended{Event: e, Sequence: seq, Job: folded}, nil
+			return Appended{Event: e, Job: folded, Sequence: seq}, nil
 		}
 		if !errors.Is(err, messaging.ErrConflict) {
 			return Appended{}, fmt.Errorf("append to job %s: %w", id, err)
@@ -131,7 +146,7 @@ func (s *Service) Append(ctx context.Context, id string, decide Decide) (Appende
 			return Appended{}, err
 		}
 		if found != nil {
-			return Appended{Event: found.Event, Sequence: found.Sequence, Job: j}, nil
+			return Appended{Event: found.Event, Job: j, Sequence: found.Sequence}, nil
 		}
 	}
 }
