@@ -32,3 +32,14 @@ const (
 	ExtBatchDigest = "batchdigest"
 	ExtBatchChunks = "batchchunks"
 )
+
+// The layers that produce a job's events, the values of [ExtLayer]: Bunrei itself, docproc, and
+// docinfer.
+const (
+	LayerBunrei   = "bunrei"
+	LayerDocproc  = "docproc"
+	LayerDocinfer = "docinfer"
+)
+
+// Source is the source of every event Bunrei appends: the service, never a replica.
+const Source = "bunrei"

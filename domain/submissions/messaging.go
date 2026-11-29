@@ -17,7 +17,7 @@ func work(job string, now time.Time) (event.Event, error) {
 	}
 	return event.Event{
 		ID:              job,
-		Source:          jobs.Source,
+		Source:          client.Source,
 		Type:            jobs.TypeWork,
 		Subject:         job,
 		Time:            now,

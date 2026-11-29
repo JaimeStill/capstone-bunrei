@@ -103,7 +103,7 @@ func TestLoad_InvalidID(t *testing.T) {
 func TestLoad_UnknownType(t *testing.T) {
 	b := memory.New()
 	id := jobID()
-	e := event.Event{ID: "x", Source: jobs.Source, Type: "bunrei.job.paused", Subject: id}
+	e := event.Event{ID: "x", Source: client.Source, Type: "bunrei.job.paused", Subject: id}
 	if _, err := b.Append(context.Background(), "bunrei.job."+id, 0, e); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
@@ -446,7 +446,7 @@ func otherWriter(t *testing.T, b *memory.Broker, id string, e event.Event) {
 		}
 		last = entry.Sequence
 	}
-	e.ID, e.Source, e.Subject = "other-"+e.Type, jobs.Source, id
+	e.ID, e.Source, e.Subject = "other-"+e.Type, client.Source, id
 	if _, err := b.Append(ctx, "bunrei.job."+id, last, e); err != nil {
 		t.Fatalf("other writer: %v", err)
 	}

@@ -82,10 +82,10 @@ func (s *Service) Load(ctx context.Context, id string) (Job, uint64, error) {
 // from decide is returned as it is, and nothing is appended, as with an event the job's fold
 // cannot apply.
 //
-// The stamp sets the id when the event has none, the time when it has none, source to [Source],
-// subject and correlationid to the job's ID, jobsequence to the folded count plus one, and layer
-// to the type's; on an event with data, datacontenttype to application/json and dataschema to its
-// layer's URN. A type that is none of the job's 13 is ErrUnknownType.
+// The stamp sets the id when the event has none, the time when it has none, source to
+// [client.Source], subject and correlationid to the job's ID, jobsequence to the folded count plus
+// one, and layer to the type's; on an event with data, datacontenttype to application/json and
+// dataschema to its layer's URN. A type that is none of the job's 13 is ErrUnknownType.
 //
 // When another writer appended first, Append reads on from the expected sequence, folds what it
 // finds, and asks decide again. An append whose outcome is unknown is retried, up to three times,
@@ -156,7 +156,7 @@ func (s *Service) read(ctx context.Context, j Job, after uint64, pending string)
 			return Job{}, 0, nil, fmt.Errorf("job %s at stream sequence %d: %w", j.ID, entry.Sequence, err)
 		}
 		after = entry.Sequence
-		if pending != "" && entry.Event.Source == Source && entry.Event.ID == pending {
+		if pending != "" && entry.Event.Source == client.Source && entry.Event.ID == pending {
 			return j, after, &entry, nil
 		}
 	}
@@ -174,7 +174,7 @@ func (s *Service) stamp(j Job, e event.Event) (event.Event, error) {
 	if e.Time.IsZero() {
 		e.Time = s.now()
 	}
-	e.Source, e.Subject = Source, j.ID
+	e.Source, e.Subject = client.Source, j.ID
 	ext := maps.Clone(e.Extensions)
 	if ext == nil {
 		ext = map[string]string{}

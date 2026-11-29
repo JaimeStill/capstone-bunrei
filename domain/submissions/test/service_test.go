@@ -259,9 +259,9 @@ func TestSubmit_EnqueuesUnderAnIDDerivedFromTheJob(t *testing.T) {
 		t.Fatalf("enqueued %d events, want 1", len(enqueued))
 	}
 	e := enqueued[0]
-	if e.ID != j.ID || e.Source != jobs.Source || e.Type != jobs.TypeWork || e.Subject != j.ID {
+	if e.ID != j.ID || e.Source != client.Source || e.Type != jobs.TypeWork || e.Subject != j.ID {
 		t.Errorf("work event id %q source %q type %q subject %q, want id and subject the job's %s, source %s, type %s",
-			e.ID, e.Source, e.Type, e.Subject, j.ID, jobs.Source, jobs.TypeWork)
+			e.ID, e.Source, e.Type, e.Subject, j.ID, client.Source, jobs.TypeWork)
 	}
 	if string(e.Data) != `{"job":"`+j.ID+`"}` {
 		t.Errorf("work data = %s, want {\"job\":%q}", e.Data, j.ID)

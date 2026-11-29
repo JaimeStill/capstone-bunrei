@@ -69,7 +69,9 @@
 //
 // The job's events: [TypeQueued] and the other Type constants, the 13 event types; and
 // [ExtCorrelation], [ExtCausation], [ExtLayer], [ExtSequence], [ExtBatchDigest], and
-// [ExtBatchChunks], their extension attributes. [Tally] counts a job's batch events, from their
+// [ExtBatchChunks], their extension attributes; [LayerBunrei], [LayerDocproc], and
+// [LayerDocinfer], the values of ExtLayer; and [Source], the source of every event Bunrei
+// appends. [Tally] counts a job's batch events, from their
 // batchdigest and batchchunks, into the [Manifest]'s Batches, Chunks, and Digest, so a consumer
 // that tallies the batches it read gets the manifest completed carries.
 //

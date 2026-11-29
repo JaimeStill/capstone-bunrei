@@ -256,7 +256,7 @@ func (f *workFixture) submit(t *testing.T, profile, text string, document *docin
 		t.Fatal(err)
 	}
 	if err := f.queue.Enqueue(t.Context(), event.Event{
-		ID: id, Source: jobs.Source, Type: jobs.TypeWork, Subject: id, Time: time.Now(),
+		ID: id, Source: client.Source, Type: jobs.TypeWork, Subject: id, Time: time.Now(),
 		DataContentType: "application/json", Data: w, Extensions: map[string]string{client.ExtCorrelation: id},
 	}); err != nil {
 		t.Fatal(err)

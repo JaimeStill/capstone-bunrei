@@ -7,16 +7,6 @@ import (
 	"github.com/JaimeStill/capstone-bunrei/client"
 )
 
-// The layers that produce a job's events, the values of client.ExtLayer.
-const (
-	LayerBunrei   = "bunrei"
-	LayerDocproc  = "docproc"
-	LayerDocinfer = "docinfer"
-)
-
-// Source is the source of every event Bunrei appends: the service, never a replica.
-const Source = "bunrei"
-
 // TypeWork is the type of the event that puts a job on the work queue, its data a [Work].
 const TypeWork = "bunrei.work"
 
@@ -26,25 +16,25 @@ type Work struct {
 }
 
 var layers = map[string]string{
-	client.TypeQueued:          LayerBunrei,
-	client.TypeStarted:         LayerBunrei,
-	client.TypePart:            LayerDocproc,
-	client.TypeOutput:          LayerDocproc,
-	client.TypeWarning:         LayerDocproc,
-	client.TypeInference:       LayerDocinfer,
-	client.TypeBatch:           LayerDocinfer,
-	client.TypeCheckpoint:      LayerDocinfer,
-	client.TypeCancelRequested: LayerBunrei,
-	client.TypeCompleted:       LayerBunrei,
-	client.TypeAttemptFailed:   LayerBunrei,
-	client.TypeFailed:          LayerBunrei,
-	client.TypeCancelled:       LayerBunrei,
+	client.TypeQueued:          client.LayerBunrei,
+	client.TypeStarted:         client.LayerBunrei,
+	client.TypePart:            client.LayerDocproc,
+	client.TypeOutput:          client.LayerDocproc,
+	client.TypeWarning:         client.LayerDocproc,
+	client.TypeInference:       client.LayerDocinfer,
+	client.TypeBatch:           client.LayerDocinfer,
+	client.TypeCheckpoint:      client.LayerDocinfer,
+	client.TypeCancelRequested: client.LayerBunrei,
+	client.TypeCompleted:       client.LayerBunrei,
+	client.TypeAttemptFailed:   client.LayerBunrei,
+	client.TypeFailed:          client.LayerBunrei,
+	client.TypeCancelled:       client.LayerBunrei,
 }
 
 var schemas = map[string]string{
-	LayerBunrei:   "urn:standards-lab:bunrei:client:" + client.Version,
-	LayerDocproc:  "urn:standards-lab:docproc:dispatch:" + dispatch.Version,
-	LayerDocinfer: "urn:standards-lab:docinfer:" + docinfer.Version,
+	client.LayerBunrei:   "urn:standards-lab:bunrei:client:" + client.Version,
+	client.LayerDocproc:  "urn:standards-lab:docproc:dispatch:" + dispatch.Version,
+	client.LayerDocinfer: "urn:standards-lab:docinfer:" + docinfer.Version,
 }
 
 func (s *Service) subject(job string) string { return s.prefix + "." + job }
