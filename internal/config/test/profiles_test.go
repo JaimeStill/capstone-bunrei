@@ -377,3 +377,19 @@ func TestConfig_BaseFileServesTheStartingProfile(t *testing.T) {
 		t.Errorf("Profiles = %v, want standard@v1, the profile the README's examples and the live tier name", names)
 	}
 }
+
+func TestConfig_DevelopmentFilesNameNoSpecification(t *testing.T) {
+	cfg, err := loadDevelopment(t)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Profiles) == 0 {
+		t.Fatal("the development configuration names no profile")
+	}
+	for _, p := range cfg.Profiles {
+		if p.Specification != (config.SpecificationConfig{}) {
+			t.Errorf("%s names the specification %+v, want none, so it sends its settings' prompts alone",
+				p.VersionedName(), p.Specification)
+		}
+	}
+}

@@ -6,7 +6,6 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"net/http"
-	"os"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -18,7 +17,6 @@ import (
 	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-ai/format/completions"
 
-	"github.com/JaimeStill/capstone-bunrei/internal/config"
 	"github.com/JaimeStill/capstone-bunrei/pipelines"
 )
 
@@ -315,31 +313,10 @@ func TestPrompts_NilForAStageTheProfileDoesntRun(t *testing.T) {
 	}
 }
 
-func TestStart_SendsTheBaseFilesPromptsUnchanged(t *testing.T) {
-	data, err := os.ReadFile("../../config.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var file struct {
-		Profiles config.ProfilesConfig `json:"profiles"`
-	}
-	if err := json.Unmarshal(data, &file); err != nil {
-		t.Fatal(err)
-	}
-	if err := file.Profiles.Finalize(""); err != nil {
-		t.Fatalf("Finalize: %v", err)
-	}
+func TestStart_NoSpecificationSendsTheSettingsPromptsUnchanged(t *testing.T) {
 	e := torii(t, listing(everyAlias...))
-	var profiles []pipelines.Profile
-	for _, p := range file.Profiles {
-		profiles = append(profiles, pipelines.Profile{
-			Name:          p.VersionedName(),
-			Settings:      p.Decoded,
-			Specification: pipelines.Specification(p.Specification),
-			Clients:       clients(t, e),
-		})
-	}
-	set := newSet(t, profiles...)
+	p := newProfile(t, "standard@v1", e)
+	set := newSet(t, p)
 
 	if err := set.Start(t.Context()); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -349,11 +326,11 @@ func TestStart_SendsTheBaseFilesPromptsUnchanged(t *testing.T) {
 		t.Fatal("Profile(standard@v1) holds none")
 	}
 	vision, transcription := prompts(t, pr)
-	if want := "Transcribe the text in this picture. If it has no text, describe it in one sentence."; vision != want {
-		t.Errorf("vision prompt = %q, want today's %q byte for byte", vision, want)
+	if want := p.Settings.Vision.Prompt; vision != want {
+		t.Errorf("vision prompt = %q, want the settings' %q byte for byte", vision, want)
 	}
-	if transcription != "" {
-		t.Errorf("transcription prompt = %q, want none", transcription)
+	if want := p.Settings.Transcription.Prompt; transcription != want {
+		t.Errorf("transcription prompt = %q, want the settings' %q byte for byte", transcription, want)
 	}
 }
 
