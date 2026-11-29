@@ -24,6 +24,7 @@ import (
 	"uuid"
 
 	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/docproc/dispatch"
 	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-core/process/processtest"
@@ -283,7 +284,7 @@ func TestWorkers_AKilledInstancesJobFinishesOnTheOther(t *testing.T) {
 	var once sync.Once
 	g := newInference(t, func(text string) bool {
 		holds := false
-		if strings.Contains(text, recoveryMarker) {
+		if strings.HasPrefix(text, passage) && strings.Contains(text, recoveryMarker) {
 			once.Do(func() { holds = true })
 		}
 		return holds
@@ -294,8 +295,9 @@ func TestWorkers_AKilledInstancesJobFinishesOnTheOther(t *testing.T) {
 	db := integration.Database(t)
 	ctx := context.Background()
 
-	j := webtest.Decode[client.Job](t, first.Client().Post(t, "/api/jobs",
-		textSubmit(story(id, 24, 400, recoveryMarker+" "+id))), http.StatusAccepted)
+	submit := textSubmit(story(id, 24, 400, recoveryMarker+" "+id))
+	submit.Extract = &docinfer.Extract{Name: "facts", Prompt: "The facts.", Schema: []byte(`{"type":"object"}`)}
+	j := webtest.Decode[client.Job](t, first.Client().Post(t, "/api/jobs", submit), http.StatusAccepted)
 	select {
 	case <-g.held:
 	case <-time.After(processtest.Failsafe):
@@ -314,12 +316,16 @@ func TestWorkers_AKilledInstancesJobFinishesOnTheOther(t *testing.T) {
 		finished = g.answered()
 		return len(finished) > 0 && cached(t, ctx, db, embeddingKeys(t, startedFirst, finished))
 	})
+	processtest.WaitFor(t, "the first attempt's part, output, and batch events", func() bool {
+		es := jobEvents(t, js, j.ID)
+		return len(ofType(es, client.TypePart)) > 0 && len(ofType(es, client.TypeOutput)) > 0 && len(ofType(es, client.TypeBatch)) > 0
+	})
 
 	second := integration.Start(t, opts)
 	kill(t, first)
 	got := awaitState(t, second.Client(), j.ID, client.StateCompleted)
 
-	events := jobEvents(t, js, j.ID)
+	events := subjectEvents(t, j.ID)
 	starts := ofType(events, client.TypeStarted)
 	if len(starts) != 2 {
 		t.Fatalf("BUNREI_JOBS holds %d started events, want the killed attempt's and the other instance's", len(starts))
@@ -338,6 +344,8 @@ func TestWorkers_AKilledInstancesJobFinishesOnTheOther(t *testing.T) {
 		t.Fatalf("GetJob manifest = %+v, want two attempts, the second alone carrying a Done", got.Manifest)
 	}
 
+	reEmitted(t, events, starts, got)
+
 	again := g.answered()[len(finished):]
 	for _, text := range finished {
 		if slices.Contains(again, text) {
@@ -350,5 +358,91 @@ func TestWorkers_AKilledInstancesJobFinishesOnTheOther(t *testing.T) {
 
 	if code := second.Stop(t); code != 0 {
 		t.Fatalf("exit = %d, want 0:\n%s", code, second.Output())
+	}
+}
+
+func reEmitted(t *testing.T, es []event.Event, starts []event.Event, got client.Job) {
+	t.Helper()
+	cut := slices.IndexFunc(es, func(e event.Event) bool { return e.ID == starts[1].ID })
+	first, second := es[:cut], es[cut+1:]
+	ids := map[string]bool{}
+	for _, e := range first {
+		ids[e.ID] = true
+	}
+
+	parts := map[string]string{}
+	for _, e := range ofType(second, client.TypePart) {
+		parts[decodeEvent[dispatch.Event](t, e).Part.ID] = e.ID
+	}
+	for _, e := range ofType(second, client.TypePart) {
+		p := decodeEvent[dispatch.Event](t, e).Part
+		if p.Parent == "" {
+			causedBy(t, e, starts[1].ID)
+		} else {
+			causedBy(t, e, parts[p.Parent])
+		}
+	}
+	for _, e := range ofType(second, client.TypeOutput) {
+		causedBy(t, e, parts[decodeEvent[dispatch.Event](t, e).Part.ID])
+	}
+	inferences := ofType(second, client.TypeInference)
+	if len(inferences) == 0 {
+		t.Errorf("the second attempt appended %v, want its extraction's inference", eventTypes(second))
+	}
+	for _, e := range inferences {
+		causedBy(t, e, parts[decodeEvent[docinfer.Inference](t, e).Part])
+	}
+	for _, e := range ofType(second, client.TypeBatch) {
+		causedBy(t, e, starts[1].ID)
+	}
+	for _, typ := range []string{client.TypePart, client.TypeOutput, client.TypeInference, client.TypeBatch} {
+		for _, e := range ofType(second, typ) {
+			if ids[e.ID] {
+				t.Errorf("the second attempt's %s carries %s, the first attempt's ID", typ, e.ID)
+			}
+		}
+	}
+
+	content := func(es []event.Event) (map[string]bool, map[string]bool) {
+		found, outs := map[string]bool{}, map[string]bool{}
+		for _, e := range ofType(es, client.TypePart) {
+			found[decodeEvent[dispatch.Event](t, e).Part.ID] = true
+		}
+		for _, e := range ofType(es, client.TypeOutput) {
+			d := decodeEvent[dispatch.Event](t, e)
+			outs[d.Part.ID+" "+d.Output.SHA256] = true
+		}
+		return found, outs
+	}
+	firstParts, firstOutputs := content(first)
+	secondParts, secondOutputs := content(second)
+	if len(firstParts) == 0 || len(firstOutputs) == 0 {
+		t.Fatalf("the first attempt appended %v, want a part's content before the kill", eventTypes(first))
+	}
+	for id := range firstParts {
+		if !secondParts[id] {
+			t.Errorf("the second attempt never re-emitted part %q", id)
+		}
+	}
+	for key := range firstOutputs {
+		if !secondOutputs[key] {
+			t.Errorf("the second attempt never re-emitted output %q", key)
+		}
+	}
+
+	var tally client.Tally
+	batches := ofType(es, client.TypeBatch)
+	for _, e := range batches {
+		tally.Add(e.Extensions[client.ExtBatchDigest], len(decodeEvent[docinfer.Batch](t, e).Chunks))
+	}
+	if len(ofType(first, client.TypeBatch)) == 0 || len(ofType(second, client.TypeBatch)) == 0 {
+		t.Errorf("the subject's batches are %d of the first attempt's and %d of the second's, want both attempts'", len(ofType(first, client.TypeBatch)), len(ofType(second, client.TypeBatch)))
+	}
+	want, m := tally.Manifest(), decodeEvent[client.Manifest](t, es[len(es)-1])
+	if es[len(es)-1].Type != client.TypeCompleted || m.Batches != len(batches) || m.Batches != want.Batches || m.Chunks != want.Chunks || m.Digest != want.Digest {
+		t.Errorf("completed's manifest = %d batches, %d chunks, digest %s; want the tally over both attempts' %d batches, %+v", m.Batches, m.Chunks, m.Digest, len(batches), want)
+	}
+	if got.Manifest == nil || got.Manifest.Digest != want.Digest {
+		t.Errorf("GetJob manifest = %+v, want completed's", got.Manifest)
 	}
 }
