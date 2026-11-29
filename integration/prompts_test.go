@@ -24,6 +24,8 @@ import (
 	"github.com/JaimeStill/capstone-bunrei/internal/config/configtest"
 )
 
+const visionSpecification = "Answer in the document's language."
+
 func uniqueProfile(prefix string) string {
 	return fmt.Sprintf("%s-%d", prefix, time.Now().UnixNano())
 }
@@ -53,7 +55,9 @@ type overrides struct {
 func composedPrompts(t *testing.T) *overrides {
 	t.Helper()
 	full, silent := uniqueProfile("prompts"), uniqueProfile("silent")
-	env := servedProfiles(t, configtest.Profile(full, 1), withoutStage(t, configtest.Profile(silent, 1), "transcription"))
+	specified := configtest.Profile(full, 1)
+	specified.Specification.Vision = visionSpecification
+	env := servedProfiles(t, specified, withoutStage(t, configtest.Profile(silent, 1), "transcription"))
 	t.Setenv("BUNREI_PROFILES", strings.TrimPrefix(env, "BUNREI_PROFILES="))
 	a := integration.Compose(t)
 	n := a.Nodes()
@@ -211,6 +215,55 @@ func TestPrompts_ActivationKeepsOneActivePerPair(t *testing.T) {
 	}
 	if _, err := o.service.Activate(ctx, a.ID); !errors.Is(err, prompts.ErrUnknownProfile) {
 		t.Errorf("Activate of an override whose profile is no longer served = %v, want ErrUnknownProfile", err)
+	}
+}
+
+func TestPrompts_CurrentIsTheActiveOverrideElseTheDefault(t *testing.T) {
+	o := composedPrompts(t)
+	ctx := context.Background()
+	want := func(t *testing.T, when string, stage client.Stage, override *client.PromptOverride, instructions, specification string) {
+		t.Helper()
+		got, err := o.service.Current(ctx, o.profile, stage)
+		if err != nil {
+			t.Fatalf("Current %s %s: %v", stage, when, err)
+		}
+		if got.Profile != o.profile || got.Stage != stage || got.Instructions != instructions || got.Specification != specification {
+			t.Errorf("Current %s %s = %+v, want instructions %q and specification %q", stage, when, got, instructions, specification)
+		}
+		switch {
+		case override == nil && got.Override != nil:
+			t.Errorf("Current %s %s has override %+v, want none, the default", stage, when, *got.Override)
+		case override != nil && (got.Override == nil || got.Override.ID != override.ID || !got.Override.Active):
+			t.Errorf("Current %s %s has override %+v, want the active %s", stage, when, got.Override, override.ID)
+		}
+	}
+
+	terse := o.create(t, client.StageVision, "terse")
+	want(t, "before activation", client.StageVision, nil, "Describe the image.", visionSpecification)
+	want(t, "before activation", client.StageTranscription, nil, "", "")
+
+	if _, err := o.service.Activate(ctx, terse.ID); err != nil {
+		t.Fatalf("Activate terse: %v", err)
+	}
+	want(t, "after activation", client.StageVision, &terse, terse.Instructions, visionSpecification)
+	want(t, "after vision's activation", client.StageTranscription, nil, "", "")
+	if got := o.get(t, terse.ID); got.Used != nil {
+		t.Errorf("terse is used after Current, %v; want Current to mark nothing", got.Used)
+	}
+
+	if _, err := o.service.Deactivate(ctx, terse.ID); err != nil {
+		t.Fatalf("Deactivate terse: %v", err)
+	}
+	want(t, "after Deactivate", client.StageVision, nil, "Describe the image.", visionSpecification)
+
+	if _, err := o.service.Current(ctx, uniqueProfile("gone")+"@v1", client.StageVision); !errors.Is(err, prompts.ErrUnknownProfile) {
+		t.Errorf("Current of a profile not served = %v, want ErrUnknownProfile", err)
+	}
+	if _, err := o.service.Current(ctx, o.silent, client.StageTranscription); !errors.Is(err, prompts.ErrUnknownProfile) {
+		t.Errorf("Current of a stage the profile doesn't run = %v, want ErrUnknownProfile", err)
+	}
+	if _, err := o.service.Current(ctx, o.profile, "audio"); !errors.Is(err, prompts.ErrInvalid) {
+		t.Errorf("Current of a stage that is neither = %v, want ErrInvalid", err)
 	}
 }
 

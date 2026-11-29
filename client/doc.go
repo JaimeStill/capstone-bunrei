@@ -20,7 +20,8 @@
 //   - [Client.DeactivatePromptOverride]: POST /prompt-overrides/{id}/deactivate;
 //   - [Client.GetPromptOverride]: GET /prompt-overrides/{id};
 //   - [Client.ListPromptOverrides]: GET /prompt-overrides, a page of overrides in go-web-sdk's
-//     Page envelope, newest first.
+//     Page envelope, newest first;
+//   - [Client.GetCurrentPrompt]: GET /profiles/{profile}/prompts/{stage}, the [CurrentPrompt].
 //
 // [Client.Upload] sends a document past the small-document limit as a resumable upload: POST
 // /uploads creates it, PATCH /uploads/{upload} appends each chunk, and HEAD /uploads/{upload}
@@ -45,7 +46,9 @@
 //   - [PromptOverride]: instructions that replace a profile's default for one stage while
 //     active, which GetPromptOverride returns;
 //   - [Stage]: the stage an override replaces the instructions of, [StageVision] or
-//     [StageTranscription].
+//     [StageTranscription];
+//   - [CurrentPrompt]: the prompt a profile sends for a stage now, its active override, if any,
+//     and its effective instructions and specification, which GetCurrentPrompt returns.
 //
 // The Commands:
 //

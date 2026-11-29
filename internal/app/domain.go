@@ -64,5 +64,6 @@ func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 	reads := cfg.Reads.Limits()
 	reads.Cursor = true
 	api.Mount(prompts.Routes(s.Use(n.Prompts), reads, logger))
+	api.Mount(prompts.ProfileRoutes(s.Use(n.Prompts), logger))
 	return api
 }

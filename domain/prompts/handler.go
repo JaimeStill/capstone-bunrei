@@ -52,6 +52,22 @@ func Routes(service *Service, limits web.Limits, logger *slog.Logger) *web.Group
 	return g
 }
 
+// ProfileRoutes builds the GetCurrentPrompt route group, /profiles, whose GET
+// /profiles/{profile}/prompts/{stage} is GetCurrentPrompt of the versioned profile name {profile}
+// and the stage {stage}, answered 200 with [client.CurrentPrompt]. logger records the cause of
+// every 5xx the group's error writer sends. A refusal is a problem whose type is one of client's
+// Problem constants: ErrInvalid, [client.ProblemInvalidRequest]; and ErrUnknownProfile,
+// [client.ProblemUnknownProfile].
+func ProfileRoutes(service *Service, logger *slog.Logger) *web.Group {
+	h := &handler{service: service}
+	ew := web.NewErrorWriter(logger, status)
+	ew.Detail(http.StatusUnprocessableEntity)
+	g := web.NewGroup("/profiles")
+	g.SetErrorWriter(ew)
+	g.HandleErr("GET", "/{profile}/prompts/{stage}", h.current)
+	return g
+}
+
 func (h *handler) create(w http.ResponseWriter, r *http.Request) error {
 	cmd, err := decode[client.CreatePromptOverride](w, r)
 	if err != nil {
@@ -127,6 +143,14 @@ func (h *handler) deactivate(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return web.WriteJSON(w, http.StatusOK, o)
+}
+
+func (h *handler) current(w http.ResponseWriter, r *http.Request) error {
+	p, err := h.service.Current(r.Context(), r.PathValue("profile"), client.Stage(r.PathValue("stage")))
+	if err != nil {
+		return err
+	}
+	return web.WriteJSON(w, http.StatusOK, p)
 }
 
 func decode[T any](w http.ResponseWriter, r *http.Request) (T, error) {

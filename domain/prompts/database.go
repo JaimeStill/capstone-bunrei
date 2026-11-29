@@ -50,6 +50,7 @@ func (r row) override() client.PromptOverride {
 type store struct {
 	db         *sqlate.DB
 	find       query.Rows[row]
+	active     query.Rows[row]
 	lock       query.Rows[row]
 	create     query.Returning[row]
 	update     query.Returning[row]
@@ -65,6 +66,7 @@ func newStore(db *sqlate.DB) *store {
 	return &store{
 		db:         db,
 		find:       stmts.Statement("find").Scan(scan),
+		active:     stmts.Statement("active").Scan(scan),
 		lock:       stmts.Statement("lock").Scan(scan),
 		create:     stmts.Statement("create").Returning(scan),
 		update:     stmts.Statement("update").Returning(scan),
@@ -78,6 +80,17 @@ func newStore(db *sqlate.DB) *store {
 func (s *store) get(ctx context.Context, id string) (row, error) {
 	r, err := s.find.One(ctx, s.db, query.Args{"id": id})
 	return r, missing(id, err)
+}
+
+func (s *store) activeFor(ctx context.Context, session sqlate.Session, profile string, stage client.Stage) (*row, error) {
+	r, err := s.active.One(ctx, session, query.Args{"profile": profile, "stage": string(stage)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
 }
 
 func (s *store) insert(ctx context.Context, o override) (row, error) {

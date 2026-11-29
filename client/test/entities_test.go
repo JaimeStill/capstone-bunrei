@@ -145,6 +145,11 @@ func TestEntities_RoundTripWithWireMembers(t *testing.T) {
 			value:   &client.Failed{Attempt: 3, Error: "embeddings: timeout"},
 			members: []string{"attempt", "error"},
 		},
+		{
+			name:    "CurrentPrompt by default",
+			value:   &client.CurrentPrompt{Profile: "standard@v1", Stage: client.StageVision, Instructions: "Describe the image."},
+			members: []string{"instructions", "override", "profile", "specification", "stage"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

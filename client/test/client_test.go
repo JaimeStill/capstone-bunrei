@@ -89,6 +89,7 @@ func TestClient_MethodsSendTheirRequestAndDecodeTheirResponse(t *testing.T) {
 	}
 	complete := client.CompleteUpload{Upload: "u/1", Profile: "standard@1", Document: extract()}
 	profiles := []client.Profile{{Name: "standard@1", Resolved: profile()}}
+	current := client.CurrentPrompt{Profile: "standard@v1", Stage: client.StageVision, Instructions: "Describe the image.", Specification: "As JSON."}
 	cases := []struct {
 		name   string
 		status int
@@ -123,6 +124,13 @@ func TestClient_MethodsSendTheirRequestAndDecodeTheirResponse(t *testing.T) {
 			name: "ListProfiles", status: http.StatusOK, body: wireOf(t, profiles),
 			call: func(ctx context.Context, c *client.Client) (any, error) { return c.ListProfiles(ctx) },
 			want: recorded{Method: "GET", Path: "/api/profiles"}, result: profiles,
+		},
+		{
+			name: "GetCurrentPrompt", status: http.StatusOK, body: wireOf(t, current),
+			call: func(ctx context.Context, c *client.Client) (any, error) {
+				return c.GetCurrentPrompt(ctx, "standard@v1", client.StageVision)
+			},
+			want: recorded{Method: "GET", Path: "/api/profiles/standard@v1/prompts/vision"}, result: current,
 		},
 	}
 	for _, tc := range cases {

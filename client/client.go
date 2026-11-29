@@ -212,6 +212,17 @@ func (c *Client) ListPromptOverrides(ctx context.Context, q ListPromptOverrides)
 	return page, err
 }
 
+// GetCurrentPrompt sends the GetCurrentPrompt Query, GET /profiles/{profile}/prompts/{stage},
+// and returns the prompt profile, a versioned profile name, sends for stage now: the active
+// override, if any, the effective instructions, and the specification. It refuses a profile
+// Bunrei doesn't serve, or a stage that profile doesn't run, with [ErrUnknownProfile], and a
+// stage other than [StageVision] and [StageTranscription] with [ErrInvalidRequest].
+func (c *Client) GetCurrentPrompt(ctx context.Context, profile string, stage Stage) (CurrentPrompt, error) {
+	var p CurrentPrompt
+	err := c.do(ctx, http.MethodGet, c.url("profiles", profile, "prompts", string(stage)), nil, http.StatusOK, &p)
+	return p, err
+}
+
 func (c *Client) url(segments ...string) string {
 	u := *c.base
 	for _, s := range segments {

@@ -39,6 +39,7 @@ func serve(t *testing.T) (*httptest.Server, *sqltest.Recorder) {
 	service := prompts.New(sqlate.Wrap(pool, sqltest.Dialect{}), served)
 	api := web.NewGroup("/api")
 	api.Mount(prompts.Routes(service, web.Limits{DefaultSize: 20, MaxSize: 100, Cursor: true}, slog.New(slog.DiscardHandler)))
+	api.Mount(prompts.ProfileRoutes(service, slog.New(slog.DiscardHandler)))
 	router := web.NewRouter()
 	router.Mount(web.NewModule(api))
 	srv := httptest.NewServer(router)
@@ -106,6 +107,9 @@ func TestRoutes_RefusalsBeforeTheStoreAreProblems(t *testing.T) {
 		{"a list with a sort", "GET", "/api/prompt-overrides?sort=name", nil, http.StatusBadRequest, client.ProblemInvalidRequest},
 		{"a list past the largest size", "GET", "/api/prompt-overrides?size=101", nil, http.StatusBadRequest, client.ProblemInvalidRequest},
 		{"a list after a cursor it didn't issue", "GET", "/api/prompt-overrides?cursor=bm90LWEtY3Vyc29y", nil, http.StatusBadRequest, client.ProblemInvalidRequest},
+		{"a current prompt of a stage that is neither", "GET", "/api/profiles/standard@v1/prompts/audio", nil, http.StatusBadRequest, client.ProblemInvalidRequest},
+		{"a current prompt of a profile not served", "GET", "/api/profiles/standard%40v9/prompts/vision", nil, http.StatusUnprocessableEntity, client.ProblemUnknownProfile},
+		{"a current prompt of a stage the profile doesn't run", "GET", "/api/profiles/silent%40v1/prompts/transcription", nil, http.StatusUnprocessableEntity, client.ProblemUnknownProfile},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

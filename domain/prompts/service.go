@@ -171,6 +171,35 @@ func (s *Service) List(ctx context.Context, q web.Query) ([]client.PromptOverrid
 	return list, paging, nil
 }
 
+// Current returns the prompt profile, a versioned profile name, sends for stage now: the active
+// override, nil when the default applies; the effective instructions, the override's or else the
+// profile's default; and the profile's configured specification for the stage. It reads and
+// marks nothing used. It refuses a stage other than [client.StageVision] and
+// [client.StageTranscription] with ErrInvalid, and a profile the lookup doesn't serve, or a stage
+// that profile doesn't run, with ErrUnknownProfile.
+func (s *Service) Current(ctx context.Context, profile string, stage client.Stage) (client.CurrentPrompt, error) {
+	if err := checkStage(stage); err != nil {
+		return client.CurrentPrompt{}, err
+	}
+	def, err := s.prompt(profile, stage)
+	if err != nil {
+		return client.CurrentPrompt{}, err
+	}
+	r, err := s.store.activeFor(ctx, s.store.db, profile, stage)
+	if err != nil {
+		return client.CurrentPrompt{}, fmt.Errorf("read the current prompt of %s %s: %w", profile, stage, err)
+	}
+	current := client.CurrentPrompt{
+		Profile: profile, Stage: stage, Instructions: def.Instructions, Specification: def.Specification,
+	}
+	if r != nil {
+		o := r.override()
+		current.Override = &o
+		current.Instructions = o.Instructions
+	}
+	return current, nil
+}
+
 func directives(filters []web.Filter) ([]query.Filter, error) {
 	out := make([]query.Filter, 0, len(filters))
 	for _, f := range filters {
@@ -227,14 +256,23 @@ func (s *Service) check(o override) error {
 }
 
 func (s *Service) runs(profile string, stage client.Stage) error {
+	_, err := s.prompt(profile, stage)
+	return err
+}
+
+func (s *Service) prompt(profile string, stage client.Stage) (pipelines.Prompt, error) {
 	p, ok := s.defaults.Prompts(profile)
 	if !ok {
-		return fmt.Errorf("%w: %q is not served", ErrUnknownProfile, profile)
+		return pipelines.Prompt{}, fmt.Errorf("%w: %q is not served", ErrUnknownProfile, profile)
 	}
-	if (stage == client.StageVision && p.Vision == nil) || (stage == client.StageTranscription && p.Transcription == nil) {
-		return fmt.Errorf("%w: %q doesn't run %s", ErrUnknownProfile, profile, stage)
+	def := p.Vision
+	if stage == client.StageTranscription {
+		def = p.Transcription
 	}
-	return nil
+	if def == nil {
+		return pipelines.Prompt{}, fmt.Errorf("%w: %q doesn't run %s", ErrUnknownProfile, profile, stage)
+	}
+	return *def, nil
 }
 
 func checkStage(stage client.Stage) error {

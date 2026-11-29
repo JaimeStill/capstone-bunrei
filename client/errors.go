@@ -22,8 +22,9 @@ const (
 	// type/subtype; a job ID, an upload, or a prompt override ID that is not a UUID; an output's
 	// SHA-256 that is not 64 lowercase hex digits; a prompt override missing its name or
 	// instructions, with a name past 255 bytes, or with a stage other than vision and
-	// transcription; or a ListPromptOverrides with a malformed parameter, a filter it doesn't
-	// take, or a cursor it didn't issue.
+	// transcription; a ListPromptOverrides with a malformed parameter, a filter it doesn't take,
+	// or a cursor it didn't issue; or a GetCurrentPrompt of a stage other than vision and
+	// transcription.
 	ProblemInvalidRequest = ProblemPrefix + "invalid-request"
 	// ProblemContentTooLarge is a 413: a document past the small-document limit, which goes
 	// through the upload instead, a body past the limit's encoded size, or a prompt override's
@@ -48,8 +49,8 @@ const (
 	ProblemUploadNotFound = ProblemPrefix + "upload-not-found"
 	// ProblemUnknownProfile is a 422: a Submit or CompleteUpload naming a profile Bunrei doesn't
 	// serve, or asking an extract of a profile that has no extraction model; or a
-	// CreatePromptOverride, UpdatePromptOverride, or ActivatePromptOverride whose profile Bunrei
-	// doesn't serve, or whose stage that profile doesn't run.
+	// CreatePromptOverride, UpdatePromptOverride, ActivatePromptOverride, or GetCurrentPrompt
+	// whose profile Bunrei doesn't serve, or whose stage that profile doesn't run.
 	ProblemUnknownProfile = ProblemPrefix + "unknown-profile"
 	// ProblemPromptOverrideNotFound is a 404: a prompt override ID no override holds.
 	ProblemPromptOverrideNotFound = ProblemPrefix + "prompt-override-not-found"

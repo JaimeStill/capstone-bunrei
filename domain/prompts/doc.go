@@ -2,7 +2,8 @@
 // that replace a profile's default instructions for one stage, vision or transcription, while
 // the override is active. CreatePromptOverride, UpdatePromptOverride, DeletePromptOverride,
 // ActivatePromptOverride, DeactivatePromptOverride, GetPromptOverride, and ListPromptOverrides
-// are served under /api/prompt-overrides.
+// are served under /api/prompt-overrides, and GetCurrentPrompt, the prompt a profile sends for a
+// stage now, under /api/profiles/{profile}/prompts/{stage}.
 //
 // An override keys on a versioned profile name and a stage, and its name is unique within them.
 // It is stored in a PostgreSQL row of the prompt_override table, inactive on creation;
@@ -20,9 +21,10 @@
 //
 //   - [Defaults]: the lookup of the profiles an override may name and the stages each runs.
 //   - [Service], built by [New]: [Service.Create], [Service.Update], [Service.Delete],
-//     [Service.Activate], [Service.Deactivate], [Service.Get], and [Service.List].
-//   - [Routes]: the route group the composition root mounts, each refusal a problem typed by
-//     one of client's Problem constants.
+//     [Service.Activate], [Service.Deactivate], [Service.Get], [Service.List], and
+//     [Service.Current].
+//   - [Routes] and [ProfileRoutes]: the route groups the composition root mounts, each refusal a
+//     problem typed by one of client's Problem constants.
 //   - [BodyLimit]: the most bytes a Command's body may hold.
 //   - [ErrInvalid], [ErrTooLarge], [ErrUnknownProfile], [ErrNotFound], [ErrNameTaken], and
 //     [ErrUsed].

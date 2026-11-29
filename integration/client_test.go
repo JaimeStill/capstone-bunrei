@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -477,6 +478,61 @@ func TestClient_PromptOverridesCreateRenameMoveActivateDelete(t *testing.T) {
 	}
 	_, err = c.GetPromptOverride(ctx, created.ID)
 	wantProblem(t, "GetPromptOverride after the delete", err, client.ErrPromptOverrideNotFound)
+
+	if code := s.Stop(t); code != 0 {
+		t.Fatalf("exit = %d, want 0:\n%s", code, s.Output())
+	}
+}
+
+func TestClient_GetCurrentPromptFollowsActivation(t *testing.T) {
+	full, silent := uniqueProfile("current"), uniqueProfile("quiet")
+	specified := configtest.Profile(full, 1)
+	specified.Specification.Vision = visionSpecification
+	s := integration.Start(t, integration.Options{Env: []string{
+		servedProfiles(t, specified, withoutStage(t, configtest.Profile(silent, 1), "transcription")),
+	}})
+	c := protocol(t, s, http.DefaultTransport)
+	ctx := context.Background()
+	profile := full + "@v1"
+
+	byDefault := client.CurrentPrompt{Profile: profile, Stage: client.StageVision, Instructions: "Describe the image.", Specification: visionSpecification}
+	if got, err := c.GetCurrentPrompt(ctx, profile, client.StageVision); err != nil || !reflect.DeepEqual(got, byDefault) {
+		t.Errorf("GetCurrentPrompt before activation = %+v, %v; want the default %+v", got, err, byDefault)
+	}
+	o, err := c.CreatePromptOverride(ctx, client.CreatePromptOverride{
+		Profile: profile, Stage: client.StageVision, Name: "terse", Instructions: "Describe the image tersely.",
+	})
+	if err != nil {
+		t.Fatalf("CreatePromptOverride: %v", err)
+	}
+	active, err := c.ActivatePromptOverride(ctx, o.ID)
+	if err != nil {
+		t.Fatalf("ActivatePromptOverride: %v", err)
+	}
+	got, err := c.GetCurrentPrompt(ctx, profile, client.StageVision)
+	if err != nil || got.Override == nil || got.Override.ID != active.ID || !got.Override.Active || !got.Override.Updated.Equal(active.Updated) ||
+		got.Instructions != active.Instructions || got.Specification != visionSpecification {
+		t.Errorf("GetCurrentPrompt after activation = %+v, %v; want the active override %+v, its instructions, and the specification", got, err, active)
+	}
+	if got, err := c.GetCurrentPrompt(ctx, profile, client.StageTranscription); err != nil || got.Override != nil || got.Instructions != "" {
+		t.Errorf("GetCurrentPrompt of transcription = %+v, %v; want its empty default", got, err)
+	}
+	if _, err := c.DeactivatePromptOverride(ctx, o.ID); err != nil {
+		t.Fatalf("DeactivatePromptOverride: %v", err)
+	}
+	if got, err := c.GetCurrentPrompt(ctx, profile, client.StageVision); err != nil || !reflect.DeepEqual(got, byDefault) {
+		t.Errorf("GetCurrentPrompt after Deactivate = %+v, %v; want the default %+v", got, err, byDefault)
+	}
+	if got, err := c.GetPromptOverride(ctx, o.ID); err != nil || got.Used != nil {
+		t.Errorf("GetPromptOverride after the reads = %+v, %v; want it unused", got, err)
+	}
+
+	_, err = c.GetCurrentPrompt(ctx, "standard@v9", client.StageVision)
+	wantProblem(t, "a profile not served", err, client.ErrUnknownProfile)
+	_, err = c.GetCurrentPrompt(ctx, silent+"@v1", client.StageTranscription)
+	wantProblem(t, "a stage the profile doesn't run", err, client.ErrUnknownProfile)
+	_, err = c.GetCurrentPrompt(ctx, profile, "audio")
+	wantProblem(t, "a stage that is neither", err, client.ErrInvalidRequest)
 
 	if code := s.Stop(t); code != 0 {
 		t.Fatalf("exit = %d, want 0:\n%s", code, s.Output())

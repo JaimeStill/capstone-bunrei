@@ -123,3 +123,13 @@ type PromptOverride struct {
 	Updated      time.Time  `json:"updated"`      // when it last changed
 	Used         *time.Time `json:"used"`         // when an attempt start first resolved it; null until then
 }
+
+// CurrentPrompt is a profile's prompt for one stage as GetCurrentPrompt returns it: what an
+// attempt starting now sends, the effective instructions followed by the specification.
+type CurrentPrompt struct {
+	Profile       string          `json:"profile"`       // the versioned processing profile
+	Stage         Stage           `json:"stage"`         // the stage whose prompt it is
+	Override      *PromptOverride `json:"override"`      // the active override; null when the default applies
+	Instructions  string          `json:"instructions"`  // the override's instructions, else the profile's default
+	Specification string          `json:"specification"` // the profile's configured specification for the stage
+}
