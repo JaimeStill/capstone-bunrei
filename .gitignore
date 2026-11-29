@@ -11,8 +11,7 @@ coverage.html
 go.work
 go.work.sum
 tmp/
-mise.local.toml
 
-# marathon
-.claude/plans/
 .agent/state/
+.claude/plans/
+mise.local.toml
