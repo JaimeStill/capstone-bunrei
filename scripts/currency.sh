@@ -4,8 +4,10 @@
 # network and writes nothing. Run it through `mise run currency`. The actions it
 # checks are those of the project root's workflows and, when the repository nests
 # the project in a subdirectory, of the git top-level's. An image pin is a compose
-# or CI image: line or a compose service's Dockerfile FROM line, compared with the
-# highest release tag as the rolling currency principle defines one.
+# or CI image: line, a compose service's Dockerfile FROM line, or one of the root
+# Dockerfile's image pins, compared with the highest release tag as the rolling
+# currency principle defines one; the root Dockerfile's release pins are compared
+# as scripts/dockerfile-pins.sh defines them.
 #
 # Each scan captures its command's output in a variable before reading it, so
 # under set -e a scan command that fails (a go list missing a go.sum entry)
@@ -13,6 +15,7 @@
 # See architecture/principles/rolling-currency.md
 set -euo pipefail
 cd "$MISE_PROJECT_ROOT"
+source scripts/dockerfile-pins.sh
 export GOWORK=off
 
 stale=0
@@ -82,15 +85,6 @@ report_outdated_actions() {
 	done
 }
 
-latest_tag() {
-	local image=$1 pin=$2 suffix pattern tags latest
-	suffix=${pin#"${pin%%[!0-9.]*}"}
-	pattern="^[0-9]+(\.[0-9]+)+${suffix//./\\.}\$"
-	tags=$(crane ls "$image") || return
-	latest=$(grep -E "$pattern" <<<"$tags" | sed "s/${suffix}\$//" | sort -V | tail -n1) || return
-	echo "$latest$suffix"
-}
-
 report_outdated_image() {
 	local where=$1 ref=$2 image pin latest
 	image=${ref%:*}
@@ -118,6 +112,21 @@ report_outdated_dockerfiles() {
 	done
 }
 
+report_outdated_root_dockerfile() {
+	local images ref pins name repo prefix pin latest
+	[ -e Dockerfile ] || return 0
+	images=$(dockerfile_images Dockerfile)
+	for ref in $images; do
+		report_outdated_image Dockerfile "$ref"
+	done
+	pins=$(release_pins)
+	while read -r name repo prefix; do
+		pin=$(dockerfile_arg Dockerfile "$name")
+		latest=$(latest_release "$repo" "$prefix")
+		[ "$pin" = "$latest" ] || report "Dockerfile: ARG $name $pin -> $latest"
+	done <<<"$pins"
+}
+
 go_minor=$(mise latest go | cut -d. -f1,2)
 for mod in $GO_MODULES; do
 	report_outdated_requirements "$mod"
@@ -129,4 +138,5 @@ mapfile -t workflows <<<"$workflow_list"
 report_outdated_actions "${workflows[@]}"
 report_outdated_image_lines "${workflows[@]}"
 report_outdated_dockerfiles
+report_outdated_root_dockerfile
 exit "$stale"

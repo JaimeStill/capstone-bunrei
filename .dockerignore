@@ -1,0 +1,15 @@
+# The image's build context: the server's module, its client module, and the base configuration.
+# See architecture/principles/agent-separation.md
+*
+!go.mod
+!go.sum
+!config.json
+!client
+!cmd
+!domain
+!expiry
+!internal
+!pipelines
+!runners
+!schema
+**/*_test.go

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Upgrade every module's go directive to the current Go minor with no toolchain line, its direct requirements, and the local mise tools to their latest, rewriting go.mod and mise.toml"
+#MISE description="Upgrade every module's go directive to the current Go minor with no toolchain line, its direct requirements, the local mise tools, and the root Dockerfile's image and release pins to their latest, rewriting go.mod, mise.toml, and the Dockerfile"
 # See architecture/principles/rolling-currency.md
 set -eu
 export GOWORK=off
@@ -13,3 +13,12 @@ for mod in $GO_MODULES; do
 done
 cd "$MISE_PROJECT_ROOT"
 mise upgrade --bump --local
+source scripts/dockerfile-pins.sh
+for ref in $(dockerfile_images Dockerfile); do
+  latest=$(latest_tag "${ref%:*}" "${ref##*:}")
+  sed -i -e "s|$ref |${ref%:*}:$latest |" -e "s|$ref\$|${ref%:*}:$latest|" Dockerfile
+done
+release_pins | while read -r name repo prefix; do
+  latest=$(latest_release "$repo" "$prefix")
+  sed -i "s|^ARG $name=.*|ARG $name=$latest|" Dockerfile
+done
