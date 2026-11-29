@@ -146,9 +146,12 @@ tally, and `client/v0.4.0` releases them.
 
 ## Progress
 
-slices 3/6 committed · standards — · spec — · editor —
+slices 4/6 committed · standards — · spec — · editor —
 - slice 2: the fence still appends through `Append` (reads from 0), once per fenced attempt; the
   held fold lacks the events the follow saw.
+- slice 4: the integration fixture is a UTF-16LE text with a lone surrogate (a warning, no child
+  parts; parent-to-child causation proven at the unit tier); part event IDs come from the job
+  root's `ids`.
 
 ## Decisions
 
