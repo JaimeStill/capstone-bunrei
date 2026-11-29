@@ -38,8 +38,8 @@ const (
 
 // Excluded is every docproc route the harness's service excludes, each a
 // route whose tools the CI host lacks: every route but text, which needs no
-// tool.
-var Excluded = []string{"document", "office", "vision-converted", "vision", "nested", "onenote", "archive", "audio", "video"}
+// tool, and nested, whose docproc-mail is a pinned mise tool.
+var Excluded = []string{"document", "office", "vision-converted", "vision", "onenote", "archive", "audio", "video"}
 
 func jobs(workDir string) []string {
 	return []string{
