@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"reflect"
 	"strings"
@@ -59,22 +60,22 @@ func mustAppend(t *testing.T, s *jobs.Service, id string, e event.Event) jobs.Ap
 }
 
 func queued(t *testing.T) event.Event {
-	return event.Event{Type: jobs.TypeQueued, Data: data(t, client.Queued{
+	return event.Event{Type: client.TypeQueued, Data: data(t, client.Queued{
 		Profile: "standard@1", Name: "report.pdf", MediaType: "application/pdf", Size: 4096, SHA256: "ab12",
 	})}
 }
 
 func started(t *testing.T, attempt int) event.Event {
-	return event.Event{Type: jobs.TypeStarted, Data: data(t, client.Started{Attempt: attempt, Replica: "bunrei-0"})}
+	return event.Event{Type: client.TypeStarted, Data: data(t, client.Started{Attempt: attempt, Replica: "bunrei-0"})}
 }
 
 func batch(digest string, chunks int) event.Event {
 	return event.Event{
-		Type: jobs.TypeBatch,
+		Type: client.TypeBatch,
 		Data: []byte(`"never decoded"`),
 		Extensions: map[string]string{
-			jobs.ExtBatchDigest: digest,
-			jobs.ExtBatchChunks: fmt.Sprint(chunks),
+			client.ExtBatchDigest: digest,
+			client.ExtBatchChunks: fmt.Sprint(chunks),
 		},
 	}
 }
@@ -95,7 +96,7 @@ func TestLoad_InvalidID(t *testing.T) {
 	if _, _, err := s.Load(context.Background(), "a.b"); !errors.Is(err, jobs.ErrInvalidID) {
 		t.Errorf("Load = %v, want ErrInvalidID", err)
 	}
-	if _, err := s.Append(context.Background(), "a.b", emit(raw(jobs.TypeQueued))); !errors.Is(err, jobs.ErrInvalidID) {
+	if _, err := s.Append(context.Background(), "a.b", emit(raw(client.TypeQueued))); !errors.Is(err, jobs.ErrInvalidID) {
 		t.Errorf("Append = %v, want ErrInvalidID", err)
 	}
 }
@@ -103,7 +104,7 @@ func TestLoad_InvalidID(t *testing.T) {
 func TestLoad_UnknownType(t *testing.T) {
 	b := memory.New()
 	id := jobID()
-	e := event.Event{ID: "x", Source: jobs.Source, Type: "bunrei.job.paused", Subject: id}
+	e := event.Event{ID: "x", Source: client.Source, Type: "bunrei.job.paused", Subject: id}
 	if _, err := b.Append(context.Background(), "bunrei.job."+id, 0, e); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
@@ -149,23 +150,23 @@ func TestFold_EachType(t *testing.T) {
 			}
 			return nil
 		}},
-		{event: raw(jobs.TypePart), only: true},
-		{event: raw(jobs.TypeOutput), only: true},
-		{event: raw(jobs.TypeWarning), only: true},
-		{event: raw(jobs.TypeInference), only: true},
-		{event: event.Event{Type: jobs.TypeCheckpoint, Data: data(t, job.Checkpoint{After: 7})}, check: func(j jobs.Job) error {
+		{event: raw(client.TypePart), only: true},
+		{event: raw(client.TypeOutput), only: true},
+		{event: raw(client.TypeWarning), only: true},
+		{event: raw(client.TypeInference), only: true},
+		{event: event.Event{Type: client.TypeCheckpoint, Data: data(t, job.Checkpoint{After: 7})}, check: func(j jobs.Job) error {
 			if j.Checkpoint != 7 {
 				return fmt.Errorf("checkpoint = %d, want 7", j.Checkpoint)
 			}
 			return nil
 		}},
-		{event: event.Event{Type: jobs.TypeCheckpoint, Data: data(t, job.Checkpoint{After: 9})}, check: func(j jobs.Job) error {
+		{event: event.Event{Type: client.TypeCheckpoint, Data: data(t, job.Checkpoint{After: 9})}, check: func(j jobs.Job) error {
 			if j.Checkpoint != 9 {
 				return fmt.Errorf("checkpoint = %d, want the last, 9", j.Checkpoint)
 			}
 			return nil
 		}},
-		{event: event.Event{Type: jobs.TypeAttemptFailed, Data: data(t, client.AttemptFailed{Attempt: 1, Error: "timeout"})}, check: func(j jobs.Job) error {
+		{event: event.Event{Type: client.TypeAttemptFailed, Data: data(t, client.AttemptFailed{Attempt: 1, Error: "timeout"})}, check: func(j jobs.Job) error {
 			if j.State != client.StateQueued || j.Error != "timeout" {
 				return fmt.Errorf("state %s error %q, want queued, timeout", j.State, j.Error)
 			}
@@ -177,7 +178,7 @@ func TestFold_EachType(t *testing.T) {
 			}
 			return nil
 		}},
-		{event: event.Event{Type: jobs.TypeCancelRequested}, check: func(j jobs.Job) error {
+		{event: event.Event{Type: client.TypeCancelRequested}, check: func(j jobs.Job) error {
 			if !j.CancelRequested || j.State != client.StateRunning {
 				return fmt.Errorf("cancel requested %t state %s, want true, running", j.CancelRequested, j.State)
 			}
@@ -217,19 +218,19 @@ func TestFold_Terminal(t *testing.T) {
 		state client.State
 		check func(jobs.Job) error
 	}{
-		{event.Event{Type: jobs.TypeCompleted, Data: data(t, manifest)}, client.StateCompleted, func(j jobs.Job) error {
+		{event.Event{Type: client.TypeCompleted, Data: data(t, manifest)}, client.StateCompleted, func(j jobs.Job) error {
 			if j.Manifest == nil || !reflect.DeepEqual(*j.Manifest, manifest) {
 				return fmt.Errorf("manifest = %+v, want %+v", j.Manifest, manifest)
 			}
 			return nil
 		}},
-		{event.Event{Type: jobs.TypeFailed, Data: data(t, client.Failed{Attempt: 1, Error: "boom"})}, client.StateFailed, func(j jobs.Job) error {
+		{event.Event{Type: client.TypeFailed, Data: data(t, client.Failed{Attempt: 1, Error: "boom"})}, client.StateFailed, func(j jobs.Job) error {
 			if j.Error != "boom" {
 				return fmt.Errorf("error = %q, want boom", j.Error)
 			}
 			return nil
 		}},
-		{event.Event{Type: jobs.TypeCancelled}, client.StateCancelled, func(jobs.Job) error { return nil }},
+		{event.Event{Type: client.TypeCancelled}, client.StateCancelled, func(jobs.Job) error { return nil }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.event.Type, func(t *testing.T) {
@@ -270,7 +271,7 @@ func TestFold_BatchFromHeaders(t *testing.T) {
 	}
 	mustAppend(t, s, id, batch("aa11", 3))
 	mustAppend(t, s, id, batch("bb22", 4))
-	mustAppend(t, s, id, event.Event{Type: jobs.TypeAttemptFailed, Data: data(t, client.AttemptFailed{Attempt: 1, Error: "x"})})
+	mustAppend(t, s, id, event.Event{Type: client.TypeAttemptFailed, Data: data(t, client.AttemptFailed{Attempt: 1, Error: "x"})})
 	mustAppend(t, s, id, started(t, 2))
 	mustAppend(t, s, id, batch("cc33", 5))
 
@@ -282,8 +283,8 @@ func TestFold_BatchFromHeaders(t *testing.T) {
 	if got := j.Results(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Results = %+v, want %+v", got, want)
 	}
-	if j.Batches != 3 || j.Chunks != 12 {
-		t.Errorf("Batches %d Chunks %d, want 3, 12", j.Batches, j.Chunks)
+	if m := j.Tally.Manifest(); m.Batches != 3 || m.Chunks != 12 {
+		t.Errorf("Tally = %d batches, %d chunks, want 3, 12", m.Batches, m.Chunks)
 	}
 }
 
@@ -292,8 +293,8 @@ func TestFold_BatchWithoutHeadersFails(t *testing.T) {
 	id := jobID()
 	mustAppend(t, s, id, queued(t))
 	for _, e := range []event.Event{
-		{Type: jobs.TypeBatch, Extensions: map[string]string{jobs.ExtBatchChunks: "1"}},
-		{Type: jobs.TypeBatch, Extensions: map[string]string{jobs.ExtBatchDigest: "aa", jobs.ExtBatchChunks: "many"}},
+		{Type: client.TypeBatch, Extensions: map[string]string{client.ExtBatchChunks: "1"}},
+		{Type: client.TypeBatch, Extensions: map[string]string{client.ExtBatchDigest: "aa", client.ExtBatchChunks: "many"}},
 	} {
 		if _, err := s.Append(context.Background(), id, emit(e)); err == nil {
 			t.Errorf("Append %v = nil, want an error", e.Extensions)
@@ -310,8 +311,8 @@ func TestFold_SequenceCountsTheJobsEventsOnly(t *testing.T) {
 	mustAppend(t, s, other, started(t, 1))
 	a := mustAppend(t, s, id, started(t, 1))
 
-	if a.Sequence != 4 || a.Event.Extensions[jobs.ExtSequence] != "2" || a.Job.Sequence != 2 {
-		t.Errorf("stream sequence %d jobsequence %s Sequence %d, want 4, 2, 2", a.Sequence, a.Event.Extensions[jobs.ExtSequence], a.Job.Sequence)
+	if a.Sequence != 4 || a.Event.Extensions[client.ExtSequence] != "2" || a.Job.Sequence != 2 {
+		t.Errorf("stream sequence %d jobsequence %s Sequence %d, want 4, 2, 2", a.Sequence, a.Event.Extensions[client.ExtSequence], a.Job.Sequence)
 	}
 	j, last, err := s.Load(context.Background(), id)
 	if err != nil {
@@ -328,14 +329,14 @@ func TestAppend_Stamps(t *testing.T) {
 	id := jobID()
 	q := mustAppend(t, s, id, queued(t))
 	st := started(t, 1)
-	st.Extensions = map[string]string{jobs.ExtCausation: q.Event.ID, jobs.ExtSequence: "99"}
+	st.Extensions = map[string]string{client.ExtCausation: q.Event.ID, client.ExtSequence: "99"}
 	callerExt := st.Extensions
 	mustAppend(t, s, id, st)
-	mustAppend(t, s, id, event.Event{ID: "mine", Type: jobs.TypeCancelRequested})
-	mustAppend(t, s, id, raw(jobs.TypePart))
-	mustAppend(t, s, id, raw(jobs.TypeInference))
+	mustAppend(t, s, id, event.Event{ID: "mine", Type: client.TypeCancelRequested})
+	mustAppend(t, s, id, raw(client.TypePart))
+	mustAppend(t, s, id, raw(client.TypeInference))
 
-	if len(callerExt) != 2 || callerExt[jobs.ExtSequence] != "99" {
+	if len(callerExt) != 2 || callerExt[client.ExtSequence] != "99" {
 		t.Errorf("caller's extensions changed: %v", callerExt)
 	}
 
@@ -345,7 +346,7 @@ func TestAppend_Stamps(t *testing.T) {
 	}
 	wants := []want{
 		{"event-1", "bunrei", "urn:standards-lab:bunrei:client:1", "application/json", nil},
-		{"event-2", "bunrei", "urn:standards-lab:bunrei:client:1", "application/json", map[string]string{jobs.ExtCausation: "event-1"}},
+		{"event-2", "bunrei", "urn:standards-lab:bunrei:client:1", "application/json", map[string]string{client.ExtCausation: "event-1"}},
 		{"mine", "bunrei", "", "", nil},
 		{"event-3", "docproc", "urn:standards-lab:docproc:dispatch:1", "application/json", nil},
 		{"event-4", "docinfer", "urn:standards-lab:docinfer:1", "application/json", nil},
@@ -446,7 +447,7 @@ func otherWriter(t *testing.T, b *memory.Broker, id string, e event.Event) {
 		}
 		last = entry.Sequence
 	}
-	e.ID, e.Source, e.Subject = "other-"+e.Type, jobs.Source, id
+	e.ID, e.Source, e.Subject = "other-"+e.Type, client.Source, id
 	if _, err := b.Append(ctx, "bunrei.job."+id, last, e); err != nil {
 		t.Fatalf("other writer: %v", err)
 	}
@@ -468,7 +469,7 @@ func TestAppend_ConflictRefoldsAndDecidesAgain(t *testing.T) {
 	var seen []jobs.Job
 	a, err := s.Append(context.Background(), id, func(job jobs.Job) (event.Event, error) {
 		seen = append(seen, job)
-		return event.Event{Type: jobs.TypeCheckpoint, Data: data(t, map[string]uint64{"after": uint64(job.Sequence)})}, nil
+		return event.Event{Type: client.TypeCheckpoint, Data: data(t, map[string]uint64{"after": uint64(job.Sequence)})}, nil
 	})
 	if err != nil {
 		t.Fatalf("Append: %v", err)
@@ -479,9 +480,9 @@ func TestAppend_ConflictRefoldsAndDecidesAgain(t *testing.T) {
 	if seen[0].Sequence != 1 || seen[1].Sequence != 2 || seen[1].State != client.StateRunning {
 		t.Errorf("decided on sequences %d, %d (state %s), want 1, then 2 running", seen[0].Sequence, seen[1].Sequence, seen[1].State)
 	}
-	if a.Sequence != 3 || a.Event.Extensions[jobs.ExtSequence] != "3" || a.Job.Sequence != 3 || a.Job.Checkpoint != 2 {
+	if a.Sequence != 3 || a.Event.Extensions[client.ExtSequence] != "3" || a.Job.Sequence != 3 || a.Job.Checkpoint != 2 {
 		t.Errorf("appended at %d, jobsequence %s, Sequence %d, Checkpoint %d; want 3, 3, 3, 2",
-			a.Sequence, a.Event.Extensions[jobs.ExtSequence], a.Job.Sequence, a.Job.Checkpoint)
+			a.Sequence, a.Event.Extensions[client.ExtSequence], a.Job.Sequence, a.Job.Checkpoint)
 	}
 }
 
@@ -493,7 +494,7 @@ func TestAppend_ConflictWithAnEndingRefuses(t *testing.T) {
 	j.calls = 0
 	j.before = func(n int) error {
 		if n == 1 {
-			otherWriter(t, j.Broker, id, event.Event{Type: jobs.TypeCancelled})
+			otherWriter(t, j.Broker, id, event.Event{Type: client.TypeCancelled})
 		}
 		return nil
 	}
@@ -524,9 +525,9 @@ func TestAppend_RefusalAppendsNothing(t *testing.T) {
 
 func TestAppend_EndedJobRefused(t *testing.T) {
 	for _, end := range []event.Event{
-		{Type: jobs.TypeCompleted, Data: []byte(`{"batches":0,"chunks":0,"digest":"","attempts":[]}`)},
-		{Type: jobs.TypeFailed, Data: []byte(`{"attempt":1,"error":"boom"}`)},
-		{Type: jobs.TypeCancelled},
+		{Type: client.TypeCompleted, Data: []byte(`{"batches":0,"chunks":0,"digest":"","attempts":[]}`)},
+		{Type: client.TypeFailed, Data: []byte(`{"attempt":1,"error":"boom"}`)},
+		{Type: client.TypeCancelled},
 	} {
 		t.Run(end.Type, func(t *testing.T) {
 			s := newService(memory.New())
@@ -536,7 +537,7 @@ func TestAppend_EndedJobRefused(t *testing.T) {
 			decided := false
 			_, err := s.Append(context.Background(), id, func(jobs.Job) (event.Event, error) {
 				decided = true
-				return event.Event{Type: jobs.TypeCancelRequested}, nil
+				return event.Event{Type: client.TypeCancelRequested}, nil
 			})
 			if !errors.Is(err, jobs.ErrEnded) || decided {
 				t.Errorf("Append = %v, decided %t; want ErrEnded, not decided", err, decided)
@@ -580,7 +581,7 @@ func TestAppend_UnknownOutcomeFollowedFindsItsEvent(t *testing.T) {
 	j.calls = 0
 	j.after = func(n int) error {
 		if n == 1 {
-			otherWriter(t, j.Broker, id, event.Event{Type: jobs.TypeCancelRequested})
+			otherWriter(t, j.Broker, id, event.Event{Type: client.TypeCancelRequested})
 			return errLostAck
 		}
 		return nil
@@ -593,7 +594,7 @@ func TestAppend_UnknownOutcomeFollowedFindsItsEvent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Append: %v", err)
 	}
-	if decided != 1 || a.Sequence != 2 || a.Job.Sequence != 2 || a.Event.Type != jobs.TypeStarted {
+	if decided != 1 || a.Sequence != 2 || a.Job.Sequence != 2 || a.Event.Type != client.TypeStarted {
 		t.Errorf("decided %d, sequence %d, Sequence %d, type %s; want 1, 2, 2, started", decided, a.Sequence, a.Job.Sequence, a.Event.Type)
 	}
 	loaded, last, err := s.Load(context.Background(), id)
@@ -612,6 +613,184 @@ func TestAppend_GivesUpOnAPersistentError(t *testing.T) {
 	}
 	if j.calls != 4 {
 		t.Errorf("calls = %d, want 4: the append and 3 retries", j.calls)
+	}
+}
+
+type reads struct {
+	messaging.Journal
+	afters []uint64
+}
+
+func (r *reads) Read(ctx context.Context, subject string, after uint64) iter.Seq2[messaging.Entry, error] {
+	r.afters = append(r.afters, after)
+	return r.Journal.Read(ctx, subject, after)
+}
+
+func checkpoint(t *testing.T, after uint64) event.Event {
+	return event.Event{Type: client.TypeCheckpoint, Data: data(t, job.Checkpoint{After: after})}
+}
+
+func TestAppendFrom_AHeldFoldReadsNothing(t *testing.T) {
+	b := memory.New()
+	r := &reads{Journal: b}
+	s := newService(r)
+	id := jobID()
+	held := mustAppend(t, s, id, queued(t)).Fold
+	r.afters = nil
+	for _, e := range []event.Event{started(t, 1), batch("a", 2), checkpoint(t, 1), batch("b", 3)} {
+		a, err := s.AppendFrom(context.Background(), held, emit(e))
+		if err != nil {
+			t.Fatalf("AppendFrom %s: %v", e.Type, err)
+		}
+		if a.Sequence != held.Sequence+1 || a.Job.Sequence != held.Job.Sequence+1 {
+			t.Errorf("%s appended at %d, Sequence %d; want %d, %d", e.Type, a.Sequence, a.Job.Sequence, held.Sequence+1, held.Job.Sequence+1)
+		}
+		held = a.Fold
+	}
+	if len(r.afters) != 0 {
+		t.Errorf("read from %v, want no read", r.afters)
+	}
+	loaded, last, err := s.Load(context.Background(), id)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !reflect.DeepEqual(loaded, held.Job) || last != held.Sequence {
+		t.Errorf("Load = %+v at %d; held %+v at %d", loaded, last, held.Job, held.Sequence)
+	}
+}
+
+func TestAppendFrom_AConflictReadsOnFromTheHeldSequence(t *testing.T) {
+	b := memory.New()
+	r := &reads{Journal: b}
+	s := newService(r)
+	id := jobID()
+	mustAppend(t, s, id, queued(t))
+	held := mustAppend(t, s, id, started(t, 1)).Fold
+	otherWriter(t, b, id, event.Event{Type: client.TypeCancelRequested})
+	r.afters = nil
+
+	var seen []jobs.Job
+	a, err := s.AppendFrom(context.Background(), held, func(j jobs.Job) (event.Event, error) {
+		seen = append(seen, j)
+		if j.CancelRequested {
+			return event.Event{Type: client.TypeCancelled}, nil
+		}
+		return checkpoint(t, 1), nil
+	})
+	if err != nil {
+		t.Fatalf("AppendFrom: %v", err)
+	}
+	if !reflect.DeepEqual(r.afters, []uint64{held.Sequence}) {
+		t.Errorf("read from %v, want from the held sequence, %d, alone", r.afters, held.Sequence)
+	}
+	if len(seen) != 2 || seen[0].CancelRequested || !seen[1].CancelRequested || seen[1].Sequence != 3 {
+		t.Fatalf("decided on %d jobs, want the held one, then one with the cancel_requested folded at 3", len(seen))
+	}
+	if a.Event.Type != client.TypeCancelled || a.Sequence != 4 || a.Job.Sequence != 4 || a.Job.State != client.StateCancelled {
+		t.Errorf("appended %s at %d, Sequence %d, state %s; want cancelled at 4, 4, cancelled", a.Event.Type, a.Sequence, a.Job.Sequence, a.Job.State)
+	}
+	loaded, last, err := s.Load(context.Background(), id)
+	if err != nil || !reflect.DeepEqual(loaded, a.Job) || last != a.Sequence {
+		t.Errorf("Load = %+v at %d, %v; want the appended fold", loaded, last, err)
+	}
+}
+
+func TestAppendFrom_AConflictWithANewerStartedRefusesUnderTheGuard(t *testing.T) {
+	b := memory.New()
+	r := &reads{Journal: b}
+	s := newService(r)
+	id := jobID()
+	mustAppend(t, s, id, queued(t))
+	held := mustAppend(t, s, id, started(t, 1)).Fold
+	otherWriter(t, b, id, started(t, 2))
+	r.afters = nil
+
+	superseded := errors.New("superseded")
+	decided := 0
+	_, err := s.AppendFrom(context.Background(), held, func(j jobs.Job) (event.Event, error) {
+		decided++
+		if len(j.Attempts) != len(held.Job.Attempts) {
+			return event.Event{}, superseded
+		}
+		return checkpoint(t, 1), nil
+	})
+	if !errors.Is(err, superseded) || decided != 2 {
+		t.Errorf("AppendFrom = %v after %d decisions, want the guard's refusal after 2", err, decided)
+	}
+	if !reflect.DeepEqual(r.afters, []uint64{held.Sequence}) {
+		t.Errorf("read from %v, want from %d alone", r.afters, held.Sequence)
+	}
+	if es := events(t, b, id); len(es) != 3 {
+		t.Errorf("events = %v, want nothing appended after the other writer's started", types(es))
+	}
+}
+
+func TestAppendFrom_AnEndedHeldFoldIsRefusedReadingNothing(t *testing.T) {
+	r := &reads{Journal: memory.New()}
+	s := newService(r)
+	id := jobID()
+	mustAppend(t, s, id, queued(t))
+	held := mustAppend(t, s, id, event.Event{Type: client.TypeCancelled}).Fold
+	r.afters = nil
+	decided := false
+	_, err := s.AppendFrom(context.Background(), held, func(jobs.Job) (event.Event, error) {
+		decided = true
+		return checkpoint(t, 1), nil
+	})
+	if !errors.Is(err, jobs.ErrEnded) || decided || len(r.afters) != 0 {
+		t.Errorf("AppendFrom = %v, decided %t, read from %v; want ErrEnded, not decided, no read", err, decided, r.afters)
+	}
+}
+
+func TestAppendFrom_UnknownOutcomeRetriesFromTheHeldSequence(t *testing.T) {
+	j := &interceptor{Broker: memory.New()}
+	r := &reads{Journal: j}
+	s := newService(r)
+	id := jobID()
+	held := mustAppend(t, s, id, queued(t)).Fold
+	j.calls, r.afters = 0, nil
+	j.after = func(n int) error {
+		if n == 1 {
+			return errLostAck
+		}
+		return nil
+	}
+	a, err := s.AppendFrom(context.Background(), held, emit(started(t, 1)))
+	if err != nil {
+		t.Fatalf("AppendFrom: %v", err)
+	}
+	if j.calls != 2 || a.Sequence != 2 || a.Job.Sequence != 2 || len(r.afters) != 0 {
+		t.Errorf("calls %d, sequence %d, Sequence %d, read from %v; want 2, 2, 2, no read", j.calls, a.Sequence, a.Job.Sequence, r.afters)
+	}
+}
+
+func TestAppendFrom_InvalidHeldID(t *testing.T) {
+	s := newService(memory.New())
+	if _, err := s.AppendFrom(context.Background(), jobs.Fold{Job: jobs.Job{}}, emit(queued(t))); !errors.Is(err, jobs.ErrInvalidID) {
+		t.Errorf("AppendFrom = %v, want ErrInvalidID", err)
+	}
+}
+
+func TestAppendFrom_AHeldFoldIsAValue(t *testing.T) {
+	s := newService(memory.New())
+	id := jobID()
+	mustAppend(t, s, id, queued(t))
+	mustAppend(t, s, id, started(t, 1))
+	held := mustAppend(t, s, id, batch("a", 2)).Fold
+	before := held.Job.Results()
+
+	a, err := s.AppendFrom(context.Background(), held, emit(batch("b", 3)))
+	if err != nil {
+		t.Fatalf("AppendFrom batch: %v", err)
+	}
+	if _, err := s.AppendFrom(context.Background(), a.Fold, emit(started(t, 2))); err != nil {
+		t.Fatalf("AppendFrom started: %v", err)
+	}
+	if after := held.Job.Results(); !reflect.DeepEqual(after, before) || held.Sequence != 3 || held.Job.Sequence != 3 {
+		t.Errorf("held after appends from it = %+v at %d, want %+v at 3 as it was", after, held.Sequence, before)
+	}
+	if m := a.Job.Results(); m.Batches != 2 || m.Chunks != 5 || m.Digest != digestOf("a", "b") || len(m.Attempts) != 1 {
+		t.Errorf("folded on = %+v, want 2 batches, 5 chunks, the digest of a then b, 1 attempt", m)
 	}
 }
 
@@ -676,14 +855,14 @@ func TestCancel_AQueuedJobEndsCancelledCausedByTheRequest(t *testing.T) {
 		t.Fatalf("Cancel: %v", err)
 	}
 	got := events(t, b, id)
-	want := []string{jobs.TypeQueued, jobs.TypeCancelRequested, jobs.TypeCancelled}
+	want := []string{client.TypeQueued, client.TypeCancelRequested, client.TypeCancelled}
 	if !reflect.DeepEqual(types(got), want) {
 		t.Fatalf("events = %v, want %v", types(got), want)
 	}
-	if _, ok := got[1].Extensions[jobs.ExtCausation]; ok {
-		t.Errorf("cancel_requested carries causationid %q, want none", got[1].Extensions[jobs.ExtCausation])
+	if _, ok := got[1].Extensions[client.ExtCausation]; ok {
+		t.Errorf("cancel_requested carries causationid %q, want none", got[1].Extensions[client.ExtCausation])
 	}
-	if c := got[2].Extensions[jobs.ExtCausation]; c != got[1].ID || c == "" {
+	if c := got[2].Extensions[client.ExtCausation]; c != got[1].ID || c == "" {
 		t.Errorf("cancelled causationid = %q, want cancel_requested's id %q", c, got[1].ID)
 	}
 	j, err := s.Get(context.Background(), id)
@@ -694,9 +873,9 @@ func TestCancel_AQueuedJobEndsCancelledCausedByTheRequest(t *testing.T) {
 
 func TestCancel_AnEndedJobIsRefused(t *testing.T) {
 	for _, end := range []event.Event{
-		{Type: jobs.TypeCompleted, Data: []byte(`{"batches":0,"chunks":0,"digest":"","attempts":[]}`)},
-		{Type: jobs.TypeFailed, Data: []byte(`{"attempt":1,"error":"boom"}`)},
-		{Type: jobs.TypeCancelled},
+		{Type: client.TypeCompleted, Data: []byte(`{"batches":0,"chunks":0,"digest":"","attempts":[]}`)},
+		{Type: client.TypeFailed, Data: []byte(`{"attempt":1,"error":"boom"}`)},
+		{Type: client.TypeCancelled},
 	} {
 		t.Run(end.Type, func(t *testing.T) {
 			b := memory.New()
@@ -753,7 +932,7 @@ func TestCancel_ARunningJobOnlyRecordsTheRequest(t *testing.T) {
 			t.Fatalf("Cancel: %v", err)
 		}
 	}
-	want := []string{jobs.TypeQueued, jobs.TypeStarted, jobs.TypeCancelRequested}
+	want := []string{client.TypeQueued, client.TypeStarted, client.TypeCancelRequested}
 	if got := types(events(t, b, id)); !reflect.DeepEqual(got, want) {
 		t.Errorf("events = %v, want %v: one request, the job left running", got, want)
 	}
@@ -768,17 +947,17 @@ func TestCancel_ARequestedJobBackInTheQueueEndsCancelledByTheFirstRequest(t *tes
 	if err := s.Cancel(context.Background(), id); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
-	mustAppend(t, s, id, event.Event{Type: jobs.TypeAttemptFailed, Data: data(t, client.AttemptFailed{Attempt: 1, Error: "x"})})
+	mustAppend(t, s, id, event.Event{Type: client.TypeAttemptFailed, Data: data(t, client.AttemptFailed{Attempt: 1, Error: "x"})})
 
 	if err := s.Cancel(context.Background(), id); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
 	got := events(t, b, id)
-	want := []string{jobs.TypeQueued, jobs.TypeStarted, jobs.TypeCancelRequested, jobs.TypeAttemptFailed, jobs.TypeCancelled}
+	want := []string{client.TypeQueued, client.TypeStarted, client.TypeCancelRequested, client.TypeAttemptFailed, client.TypeCancelled}
 	if !reflect.DeepEqual(types(got), want) {
 		t.Fatalf("events = %v, want %v", types(got), want)
 	}
-	if c := got[4].Extensions[jobs.ExtCausation]; c != got[2].ID {
+	if c := got[4].Extensions[client.ExtCausation]; c != got[2].ID {
 		t.Errorf("cancelled causationid = %q, want the request's id %q", c, got[2].ID)
 	}
 }
@@ -799,7 +978,7 @@ func TestCancel_StartedLandingFirstLeavesTheJobRunning(t *testing.T) {
 	if err := s.Cancel(context.Background(), id); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
-	want := []string{jobs.TypeQueued, jobs.TypeCancelRequested, jobs.TypeStarted}
+	want := []string{client.TypeQueued, client.TypeCancelRequested, client.TypeStarted}
 	if got := types(events(t, j.Broker, id)); !reflect.DeepEqual(got, want) {
 		t.Errorf("events = %v, want %v: the started append wins and no cancelled follows", got, want)
 	}

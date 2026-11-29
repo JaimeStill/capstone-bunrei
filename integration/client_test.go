@@ -23,7 +23,6 @@ import (
 	"github.com/standards-lab/go-core/process/processtest"
 
 	"github.com/JaimeStill/capstone-bunrei/client"
-	"github.com/JaimeStill/capstone-bunrei/domain/jobs"
 	"github.com/JaimeStill/capstone-bunrei/integration"
 	"github.com/JaimeStill/capstone-bunrei/internal/config/configtest"
 )
@@ -636,7 +635,7 @@ func TestClient_AnAttemptStartResolvesTheActiveOverrideAndFreezesIt(t *testing.T
 	}
 	var started client.Started
 	processtest.WaitFor(t, "the job's started", func() bool {
-		starts := ofType(jobEvents(t, js, j.ID), jobs.TypeStarted)
+		starts := ofType(jobEvents(t, js, j.ID), client.TypeStarted)
 		if len(starts) == 0 {
 			return false
 		}

@@ -1,13 +1,8 @@
 package jobs
 
 import (
-	"crypto/sha256"
-	"encoding"
-	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"hash"
 	"slices"
 	"strconv"
 
@@ -25,10 +20,8 @@ type Job struct {
 	CancelRequested bool
 	// Checkpoint is the After of the last checkpoint event, 0 before the first.
 	Checkpoint uint64
-	// Batches counts the batch events, every attempt's.
-	Batches int
-	// Chunks sums the batch events' batchchunks.
-	Chunks int
+	// Tally counts the batch events, every attempt's.
+	Tally client.Tally
 	// Attempts holds one entry per started event, in order, each without its Done.
 	Attempts []client.Attempt
 
@@ -36,7 +29,6 @@ type Job struct {
 	queued        client.Queued
 	queuedEvent   string
 	startedEvent  string
-	digest        []byte
 }
 
 // Ended reports whether the job has ended: completed, failed, or cancelled.
@@ -51,13 +43,9 @@ func (j Job) Ended() bool {
 // Results returns the manifest of the batches folded so far, over every attempt, as the events
 // note's manifest rule gives it; the caller adds each attempt's Done.
 func (j Job) Results() client.Manifest {
-	h := resume(j.digest)
-	return client.Manifest{
-		Batches:  j.Batches,
-		Chunks:   j.Chunks,
-		Digest:   hex.EncodeToString(h.Sum(nil)),
-		Attempts: slices.Clone(j.Attempts),
-	}
+	m := j.Tally.Manifest()
+	m.Attempts = slices.Clone(j.Attempts)
+	return m
 }
 
 // Decide decides the next event of a job from the job as folded, or refuses with an error. The
@@ -65,65 +53,72 @@ func (j Job) Results() client.Manifest {
 // batch batchdigest and batchchunks. It may carry its own id; the [Service] stamps the rest.
 type Decide func(Job) (event.Event, error)
 
-// Appended is an appended event as the [Service] stamped it, its stream sequence, and the job
-// with it folded.
-type Appended struct {
-	Event    event.Event
-	Sequence uint64
+// Fold is a job as its subject's events fold through Sequence, the stream sequence of the last
+// event folded. A Fold is a value: a copy folds on from where the original stood, and folding the
+// copy leaves the original as it was.
+type Fold struct {
 	Job      Job
+	Sequence uint64
+}
+
+// Appended is an appended event as the [Service] stamped it, and the job with it folded through
+// its stream sequence: the Fold that [Service.AppendFrom] starts the job's next append from.
+type Appended struct {
+	Event event.Event
+	Fold
 }
 
 func (j Job) apply(e event.Event) (Job, error) {
 	j.Attempts = slices.Clip(j.Attempts)
 	j.Sequence++
 	switch e.Type {
-	case TypeQueued:
+	case client.TypeQueued:
 		var d client.Queued
 		if err := decode(e, &d); err != nil {
 			return j, err
 		}
 		j.Profile, j.Name, j.Size, j.SHA256 = d.Profile, d.Name, d.Size, d.SHA256
 		j.State, j.queued, j.queuedEvent = client.StateQueued, d, e.ID
-	case TypeStarted:
+	case client.TypeStarted:
 		var d client.Started
 		if err := decode(e, &d); err != nil {
 			return j, err
 		}
 		j.State, j.Attempt, j.startedEvent = client.StateRunning, d.Attempt, e.ID
 		j.Attempts = append(j.Attempts, client.Attempt{})
-	case TypeAttemptFailed:
+	case client.TypeAttemptFailed:
 		var d client.AttemptFailed
 		if err := decode(e, &d); err != nil {
 			return j, err
 		}
 		j.State, j.Error = client.StateQueued, d.Error
-	case TypeCancelRequested:
+	case client.TypeCancelRequested:
 		if !j.CancelRequested {
 			j.CancelRequested, j.cancelRequest = true, e.ID
 		}
-	case TypeCompleted:
+	case client.TypeCompleted:
 		var d client.Manifest
 		if err := decode(e, &d); err != nil {
 			return j, err
 		}
 		j.State, j.Manifest = client.StateCompleted, &d
-	case TypeFailed:
+	case client.TypeFailed:
 		var d client.Failed
 		if err := decode(e, &d); err != nil {
 			return j, err
 		}
 		j.State, j.Error = client.StateFailed, d.Error
-	case TypeCancelled:
+	case client.TypeCancelled:
 		j.State = client.StateCancelled
-	case TypeCheckpoint:
+	case client.TypeCheckpoint:
 		var d job.Checkpoint
 		if err := decode(e, &d); err != nil {
 			return j, err
 		}
 		j.Checkpoint = d.After
-	case TypeBatch:
+	case client.TypeBatch:
 		return j.batch(e)
-	case TypePart, TypeOutput, TypeWarning, TypeInference:
+	case client.TypePart, client.TypeOutput, client.TypeWarning, client.TypeInference:
 	default:
 		return j, fmt.Errorf("%w: %q", ErrUnknownType, e.Type)
 	}
@@ -131,35 +126,16 @@ func (j Job) apply(e event.Event) (Job, error) {
 }
 
 func (j Job) batch(e event.Event) (Job, error) {
-	digest, ok := e.Extensions[ExtBatchDigest]
+	digest, ok := e.Extensions[client.ExtBatchDigest]
 	if !ok {
-		return j, fmt.Errorf("%s at jobsequence %d: no %s", e.Type, j.Sequence, ExtBatchDigest)
+		return j, fmt.Errorf("%s at jobsequence %d: no %s", e.Type, j.Sequence, client.ExtBatchDigest)
 	}
-	chunks, err := strconv.Atoi(e.Extensions[ExtBatchChunks])
+	chunks, err := strconv.Atoi(e.Extensions[client.ExtBatchChunks])
 	if err != nil || chunks < 0 {
-		return j, fmt.Errorf("%s at jobsequence %d: %s %q is not a count", e.Type, j.Sequence, ExtBatchChunks, e.Extensions[ExtBatchChunks])
+		return j, fmt.Errorf("%s at jobsequence %d: %s %q is not a count", e.Type, j.Sequence, client.ExtBatchChunks, e.Extensions[client.ExtBatchChunks])
 	}
-	h := resume(j.digest)
-	h.Write(binary.BigEndian.AppendUint64(nil, uint64(len(digest))))
-	h.Write([]byte(digest))
-	state, err := h.(encoding.BinaryMarshaler).MarshalBinary()
-	if err != nil {
-		return j, fmt.Errorf("digest state: %w", err)
-	}
-	j.Batches++
-	j.Chunks += chunks
-	j.digest = state
+	j.Tally.Add(digest, chunks)
 	return j, nil
-}
-
-func resume(state []byte) hash.Hash {
-	h := sha256.New()
-	if state != nil {
-		if err := h.(encoding.BinaryUnmarshaler).UnmarshalBinary(state); err != nil {
-			panic(fmt.Sprintf("jobs: digest state: %v", err))
-		}
-	}
-	return h
 }
 
 func decode(e event.Event, v any) error {

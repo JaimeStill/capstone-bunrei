@@ -274,7 +274,7 @@ func (s *Service) append(ctx context.Context, id string, data []byte) (jobs.Job,
 		if j.Sequence > 0 {
 			return event.Event{}, errQueued
 		}
-		return event.Event{Type: jobs.TypeQueued, Data: data}, nil
+		return event.Event{Type: client.TypeQueued, Data: data}, nil
 	})
 	if errors.Is(err, errQueued) || errors.Is(err, jobs.ErrEnded) {
 		j, _, err := s.jobs.Load(ctx, id)

@@ -82,10 +82,10 @@ func (s *Service) Load(ctx context.Context, id string) (Job, uint64, error) {
 // from decide is returned as it is, and nothing is appended, as with an event the job's fold
 // cannot apply.
 //
-// The stamp sets the id when the event has none, the time when it has none, source to [Source],
-// subject and correlationid to the job's ID, jobsequence to the folded count plus one, and layer
-// to the type's; on an event with data, datacontenttype to application/json and dataschema to its
-// layer's URN. A type that is none of the job's 13 is ErrUnknownType.
+// The stamp sets the id when the event has none, the time when it has none, source to
+// [client.Source], subject and correlationid to the job's ID, jobsequence to the folded count plus
+// one, and layer to the type's; on an event with data, datacontenttype to application/json and
+// dataschema to its layer's URN. A type that is none of the job's 13 is ErrUnknownType.
 //
 // When another writer appended first, Append reads on from the expected sequence, folds what it
 // finds, and asks decide again. An append whose outcome is unknown is retried, up to three times,
@@ -100,6 +100,21 @@ func (s *Service) Append(ctx context.Context, id string, decide Decide) (Appende
 	if err != nil {
 		return Appended{}, err
 	}
+	return s.AppendFrom(ctx, Fold{Job: j, Sequence: last}, decide)
+}
+
+// AppendFrom is [Service.Append] starting from held, a fold of the job's subject through
+// held.Sequence, such as the Fold of the [Appended] the caller's last append returned: it reads
+// nothing, and asks decide from held.Job. Only after a conflict does it read the subject, from
+// held.Sequence onward, folding what it finds onto held.Job before it asks decide again. held.Job's
+// ID is the job's, and one that is no UUID is ErrInvalidID. held is a value: AppendFrom leaves it
+// as it was, and the Appended it returns carries the fold to hold next.
+func (s *Service) AppendFrom(ctx context.Context, held Fold, decide Decide) (Appended, error) {
+	id := held.Job.ID
+	if err := checkID(id); err != nil {
+		return Appended{}, err
+	}
+	j, last := held.Job, held.Sequence
 	for {
 		if j.Ended() {
 			return Appended{}, fmt.Errorf("job %s, %s: %w", id, j.State, ErrEnded)
@@ -117,7 +132,7 @@ func (s *Service) Append(ctx context.Context, id string, decide Decide) (Appende
 		}
 		seq, unknown, err := s.append(ctx, last, e)
 		if err == nil {
-			return Appended{Event: e, Sequence: seq, Job: folded}, nil
+			return Appended{Event: e, Job: folded, Sequence: seq}, nil
 		}
 		if !errors.Is(err, messaging.ErrConflict) {
 			return Appended{}, fmt.Errorf("append to job %s: %w", id, err)
@@ -131,7 +146,7 @@ func (s *Service) Append(ctx context.Context, id string, decide Decide) (Appende
 			return Appended{}, err
 		}
 		if found != nil {
-			return Appended{Event: found.Event, Sequence: found.Sequence, Job: j}, nil
+			return Appended{Event: found.Event, Job: j, Sequence: found.Sequence}, nil
 		}
 	}
 }
@@ -156,7 +171,7 @@ func (s *Service) read(ctx context.Context, j Job, after uint64, pending string)
 			return Job{}, 0, nil, fmt.Errorf("job %s at stream sequence %d: %w", j.ID, entry.Sequence, err)
 		}
 		after = entry.Sequence
-		if pending != "" && entry.Event.Source == Source && entry.Event.ID == pending {
+		if pending != "" && entry.Event.Source == client.Source && entry.Event.ID == pending {
 			return j, after, &entry, nil
 		}
 	}
@@ -174,14 +189,14 @@ func (s *Service) stamp(j Job, e event.Event) (event.Event, error) {
 	if e.Time.IsZero() {
 		e.Time = s.now()
 	}
-	e.Source, e.Subject = Source, j.ID
+	e.Source, e.Subject = client.Source, j.ID
 	ext := maps.Clone(e.Extensions)
 	if ext == nil {
 		ext = map[string]string{}
 	}
-	ext[ExtCorrelation] = j.ID
-	ext[ExtSequence] = strconv.FormatUint(j.Sequence+1, 10)
-	ext[ExtLayer] = layer
+	ext[client.ExtCorrelation] = j.ID
+	ext[client.ExtSequence] = strconv.FormatUint(j.Sequence+1, 10)
+	ext[client.ExtLayer] = layer
 	e.Extensions = ext
 	e.DataContentType, e.DataSchema = "", ""
 	if len(e.Data) > 0 {
@@ -233,7 +248,7 @@ func (s *Service) Cancel(ctx context.Context, id string) error {
 		case j.CancelRequested:
 			return event.Event{}, errRequested
 		}
-		return event.Event{Type: TypeCancelRequested}, nil
+		return event.Event{Type: client.TypeCancelRequested}, nil
 	})
 	if err != nil && !errors.Is(err, errRequested) {
 		return err
@@ -242,7 +257,7 @@ func (s *Service) Cancel(ctx context.Context, id string) error {
 		if j.State != client.StateQueued {
 			return event.Event{}, errNotQueued
 		}
-		return event.Event{Type: TypeCancelled, Extensions: map[string]string{ExtCausation: j.cancelRequest}}, nil
+		return event.Event{Type: client.TypeCancelled, Extensions: map[string]string{client.ExtCausation: j.cancelRequest}}, nil
 	})
 	if errors.Is(err, errNotQueued) || errors.Is(err, ErrEnded) {
 		return nil

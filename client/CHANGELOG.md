@@ -8,6 +8,20 @@ sub-module only; the service at the repository root is not released as a module.
 
 ## [Unreleased]
 
+## [v0.4.0] - 2026-11-29
+
+### Added
+
+- The job's 13 event types, `TypeQueued` through `TypeCancelled`, each `bunrei.job.` followed by
+  the type's name, and the six extension attributes of its events, `ExtCorrelation`,
+  `ExtCausation`, `ExtLayer`, `ExtSequence`, `ExtBatchDigest`, and `ExtBatchChunks`.
+- The values of the `layer` extension, `LayerBunrei`, `LayerDocproc`, and `LayerDocinfer`, and
+  `Source`, `bunrei`, the source of every event Bunrei appends.
+- `Tally`, which counts a job's batches into a `Manifest`'s `Batches`, `Chunks`, and `Digest`.
+  `Add` takes each batch's digest and chunk count in sequence order, and `Manifest` returns the
+  counts, so a consumer that tallies the batches it read gets the manifest that `completed`
+  carries.
+
 ## [v0.3.0] - 2026-11-29
 
 ### Added
@@ -83,7 +97,8 @@ sub-module only; the service at the repository root is not released as a module.
 - Requires `github.com/standards-lab/docinfer` v0.6.0, `github.com/standards-lab/docproc`
   v0.10.0, and `github.com/standards-lab/go-web-sdk` v0.20.0.
 
-[Unreleased]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.3.0...HEAD
+[Unreleased]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.4.0...HEAD
+[v0.4.0]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.3.0...client/v0.4.0
 [v0.3.0]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.2.0...client/v0.3.0
 [v0.2.0]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.1.0...client/v0.2.0
 [v0.1.0]: https://github.com/JaimeStill/capstone-bunrei/releases/tag/client/v0.1.0

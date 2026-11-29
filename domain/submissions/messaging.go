@@ -6,6 +6,7 @@ import (
 
 	"github.com/standards-lab/go-core/event"
 
+	"github.com/JaimeStill/capstone-bunrei/client"
 	"github.com/JaimeStill/capstone-bunrei/domain/jobs"
 )
 
@@ -16,12 +17,12 @@ func work(job string, now time.Time) (event.Event, error) {
 	}
 	return event.Event{
 		ID:              job,
-		Source:          jobs.Source,
+		Source:          client.Source,
 		Type:            jobs.TypeWork,
 		Subject:         job,
 		Time:            now,
 		DataContentType: "application/json",
 		Data:            data,
-		Extensions:      map[string]string{jobs.ExtCorrelation: job},
+		Extensions:      map[string]string{client.ExtCorrelation: job},
 	}, nil
 }

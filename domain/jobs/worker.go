@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"strconv"
 	"time"
 
 	"github.com/standards-lab/docinfer"
@@ -81,13 +82,15 @@ func NewWorker(root *Service, cfg WorkerConfig) *Worker {
 }
 
 type attempt struct {
-	job     Job
+	id      string
+	held    Fold
 	number  int
 	index   int
 	started string
 	seq     uint64
 	runner  *job.Runner
 	final   bool
+	parts   map[string]string
 }
 
 // Handle runs the delivery of work, the function go-messaging's Runtime.Work hands each job of the
@@ -113,18 +116,29 @@ type attempt struct {
 // The attempt then runs the job's input, opened from Inputs by its SHA-256, through the resolved
 // runner, which it keeps to its end whatever the profile's runner becomes, After at the job's last
 // checkpoint, the queued event's three extracts, and Final when the delivery is the worker's last.
-// Each checkpoint the run yields appends checkpoint, caused by the attempt's started; the run's
-// other updates append nothing. Its Done appends completed, caused by the started, whose Manifest
-// is the job's Results with the attempt's entry carrying the Done, and acknowledges the job.
+// Each update the run yields appends its event, carrying the update's JSON unchanged: a part's own
+// dispatch event appends part, an output's output, and a warning's warning; an Inference appends
+// inference, a Batch batch, with its Digest as batchdigest and its chunk count as batchchunks,
+// and a Checkpoint checkpoint. A Progress appends nothing. A part's event ID is a UUIDv7 the
+// attempt mints when it first sees the part's ID, from any update naming the part or naming it as
+// a parent, and the part's own event, which docinfer yields after its outputs', warnings', and
+// children's, carries it; no ID carries over to another attempt, so a causationid can name a part
+// event its attempt never appended. A part is caused by its parent part's event, and the input,
+// which has no parent, by the attempt's started; an output, a warning, or an inference by its
+// part's event; a batch and a checkpoint by the started. Its Done appends completed, caused by the
+// started, whose Manifest is the job's Results, every attempt's batches counted, with the
+// attempt's entry carrying the Done, and acknowledges the job.
 //
 // While the run lasts, the attempt follows the job's subject, headers only, from its started, and
 // is fenced by what lands there: a cancel_requested ends the run, appends cancelled, caused by the
 // cancel_requested, and acknowledges the job; a newer started, another attempt's, ends the run,
-// appends nothing, and acknowledges the job. Each append the attempt makes, a checkpoint,
-// completed, or attempt.failed, decides from the job as stored, and so again when another write
-// landed first: a job whose cancellation is requested gets cancelled in its place, and a job a
-// newer attempt started gets nothing, each fenced the same way. A follow that ends on its own
-// ends neither the run nor the attempt, which then learns of a lost stream at its next append.
+// appends nothing, and acknowledges the job. The attempt holds the job as folded, from the load it
+// resolved on to its last append: each append it makes, started, an update's event, completed, or
+// attempt.failed, decides from that fold and reads nothing, and only when another write landed
+// first reads the job's subject on from the fold's sequence and decides again from the job as
+// stored: a job whose cancellation is requested gets cancelled in its place, and a job a newer
+// attempt started gets nothing, each fenced the same way. A follow that ends on its own ends
+// neither the run nor the attempt, which then learns of a lost stream at its next append.
 //
 // An attempt that ends without completing, unfenced, returns its error. An error docinfer.Permanent
 // recognizes, or ErrInputMissing, returns as permanent, and an append that finds the job ended
@@ -151,106 +165,152 @@ func (w *Worker) Handle(ctx context.Context, work Work) error {
 	followed := make(chan struct{})
 	go func() {
 		defer close(followed)
-		w.follow(followCtx, a, stop)
+		w.follow(followCtx, a.id, a.seq, stop)
 	}()
-	done, err := w.run(runCtx, a)
+	done, err := w.run(runCtx, &a)
 	unfollow()
 	<-followed
 	if errors.Is(context.Cause(runCtx), errFenced) {
 		err = errors.Join(err, context.Cause(runCtx))
 	}
-	return w.end(ctx, a, done, err)
+	return w.end(ctx, &a, done, err)
 }
 
-func (w *Worker) follow(ctx context.Context, a attempt, stop context.CancelCauseFunc) {
-	for entry, err := range w.root.follow(ctx, a.job.ID, a.seq) {
+func (w *Worker) follow(ctx context.Context, id string, after uint64, stop context.CancelCauseFunc) {
+	for entry, err := range w.root.follow(ctx, id, after) {
 		if err != nil {
 			return
 		}
 		switch entry.Event.Type {
-		case TypeCancelRequested:
+		case client.TypeCancelRequested:
 			stop(errCancelled)
 			return
-		case TypeStarted:
+		case client.TypeStarted:
 			stop(errSuperseded)
 			return
 		}
 	}
 }
 
-func (w *Worker) resolve(ctx context.Context, id string) (runners.Resolved, error) {
-	j, _, err := w.root.Load(ctx, id)
+func (w *Worker) resolve(ctx context.Context, id string) (Fold, runners.Resolved, error) {
+	j, last, err := w.root.Load(ctx, id)
+	held := Fold{Job: j, Sequence: last}
 	if err != nil || j.Ended() || j.CancelRequested {
-		return runners.Resolved{}, err
+		return held, runners.Resolved{}, err
 	}
 	resolved, ok, err := w.cfg.Resolver.Attempt(ctx, j.Profile)
 	switch {
 	case err != nil:
-		return runners.Resolved{}, fmt.Errorf("job %s, profile %q: %w", id, j.Profile, err)
+		return Fold{}, runners.Resolved{}, fmt.Errorf("job %s, profile %q: %w", id, j.Profile, err)
 	case !ok:
-		return runners.Resolved{}, fmt.Errorf("job %s, profile %q: %w", id, j.Profile, ErrUnserved)
+		return Fold{}, runners.Resolved{}, fmt.Errorf("job %s, profile %q: %w", id, j.Profile, ErrUnserved)
 	}
-	return resolved, nil
+	return held, resolved, nil
 }
 
 func (w *Worker) start(ctx context.Context, id string) (attempt, bool, error) {
-	a := attempt{number: messaging.Attempt(ctx), final: w.cfg.Worker.Final(ctx)}
-	resolved, err := w.resolve(ctx, id)
+	a := attempt{id: id, number: messaging.Attempt(ctx), final: w.cfg.Worker.Final(ctx), parts: map[string]string{}}
+	held, resolved, err := w.resolve(ctx, id)
 	if err != nil {
 		return attempt{}, false, err
 	}
-	appended, err := w.root.Append(ctx, id, func(j Job) (event.Event, error) {
+	appended, err := w.root.AppendFrom(ctx, held, func(j Job) (event.Event, error) {
 		switch {
 		case j.Sequence == 0:
 			return event.Event{}, fmt.Errorf("job %s: %w", id, ErrNotFound)
 		case j.CancelRequested:
-			return event.Event{Type: TypeCancelled, Extensions: map[string]string{ExtCausation: j.cancelRequest}}, nil
+			return event.Event{Type: client.TypeCancelled, Extensions: map[string]string{client.ExtCausation: j.cancelRequest}}, nil
 		}
 		a.runner = resolved.Runner
 		data, err := json.Marshal(client.Started{Attempt: a.number, Replica: w.cfg.Replica, Profile: resolved.Profile})
 		if err != nil {
 			return event.Event{}, fmt.Errorf("job %s: started: %w", id, err)
 		}
-		return event.Event{Type: TypeStarted, Data: data, Extensions: map[string]string{ExtCausation: j.queuedEvent}}, nil
+		return event.Event{Type: client.TypeStarted, Data: data, Extensions: map[string]string{client.ExtCausation: j.queuedEvent}}, nil
 	})
 	if err != nil {
 		return attempt{}, false, err
 	}
-	if appended.Event.Type != TypeStarted {
+	if appended.Event.Type != client.TypeStarted {
 		return attempt{}, false, nil
 	}
-	a.job, a.started, a.seq, a.index = appended.Job, appended.Event.ID, appended.Sequence, len(appended.Job.Attempts)-1
+	a.held, a.started, a.seq, a.index = appended.Fold, appended.Event.ID, appended.Sequence, len(appended.Job.Attempts)-1
 	return a, true, nil
 }
 
-func (w *Worker) run(ctx context.Context, a attempt) (*job.Done, error) {
-	q := a.job.queued
+func (w *Worker) run(ctx context.Context, a *attempt) (*job.Done, error) {
+	q := a.held.Job.queued
 	r, err := w.cfg.Inputs.Open(ctx, q.SHA256)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("job %s, input %s: %w: %w", a.job.ID, q.SHA256, ErrInputMissing, err)
+		return nil, fmt.Errorf("job %s, input %s: %w: %w", a.id, q.SHA256, ErrInputMissing, err)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("job %s, input %s: %w", a.job.ID, q.SHA256, err)
+		return nil, fmt.Errorf("job %s, input %s: %w", a.id, q.SHA256, err)
 	}
 	defer func() { _ = r.Close() }()
-	in := dispatch.Input{Reader: r, SHA256: q.SHA256, Name: q.Name, MIME: q.MediaType, After: a.job.Checkpoint}
+	in := dispatch.Input{Reader: r, SHA256: q.SHA256, Name: q.Name, MIME: q.MediaType, After: a.held.Job.Checkpoint}
 	opts := docinfer.Options{Extract: q.Extract, Document: q.Document, Timeline: q.Timeline, Final: a.final}
 	for u, err := range a.runner.Run(ctx, in, opts) {
-		switch {
-		case err != nil:
-			return nil, fmt.Errorf("job %s: %w", a.job.ID, err)
-		case u.Checkpoint != nil:
-			if err := w.append(ctx, a, TypeCheckpoint, u.Checkpoint); err != nil {
-				return nil, err
-			}
-		case u.Done != nil:
+		if err != nil {
+			return nil, fmt.Errorf("job %s: %w", a.id, err)
+		}
+		if u.Done != nil {
 			return u.Done, nil
 		}
+		e, ok, err := w.update(a, u)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		if err := w.guarded(ctx, a, func(Job) (event.Event, error) { return e, nil }); err != nil {
+			return nil, err
+		}
 	}
-	return nil, fmt.Errorf("job %s: %w", a.job.ID, errNoDone)
+	return nil, fmt.Errorf("job %s: %w", a.id, errNoDone)
 }
 
-func (w *Worker) end(ctx context.Context, a attempt, done *job.Done, err error) error {
+func (w *Worker) update(a *attempt, u job.Update) (event.Event, bool, error) {
+	var e event.Event
+	var err error
+	switch {
+	case u.Event != nil && u.Event.Output != nil:
+		e, err = a.event(client.TypeOutput, u.Event, w.part(a, u.Event.Part.ID))
+	case u.Event != nil && u.Event.Warning != nil:
+		e, err = a.event(client.TypeWarning, u.Event, w.part(a, u.Event.Part.ID))
+	case u.Event != nil:
+		cause := a.started
+		if u.Event.Part.Parent != "" {
+			cause = w.part(a, u.Event.Part.Parent)
+		}
+		e, err = a.event(client.TypePart, u.Event, cause)
+		e.ID = w.part(a, u.Event.Part.ID)
+	case u.Inference != nil:
+		e, err = a.event(client.TypeInference, u.Inference, w.part(a, u.Inference.Part))
+	case u.Batch != nil:
+		if e, err = a.event(client.TypeBatch, u.Batch, a.started); err == nil {
+			e.Extensions[client.ExtBatchDigest] = u.Batch.Digest()
+			e.Extensions[client.ExtBatchChunks] = strconv.Itoa(len(u.Batch.Chunks))
+		}
+	case u.Checkpoint != nil:
+		e, err = a.event(client.TypeCheckpoint, u.Checkpoint, a.started)
+	default:
+		return event.Event{}, false, nil
+	}
+	return e, err == nil, err
+}
+
+func (w *Worker) part(a *attempt, id string) string {
+	minted, ok := a.parts[id]
+	if !ok {
+		minted = w.root.ids()
+		a.parts[id] = minted
+	}
+	return minted
+}
+
+func (w *Worker) end(ctx context.Context, a *attempt, done *job.Done, err error) error {
 	if err == nil {
 		if err = w.complete(ctx, a, done); err == nil {
 			return nil
@@ -268,7 +328,7 @@ func (w *Worker) end(ctx context.Context, a attempt, done *job.Done, err error) 
 	}
 	failCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), w.bound)
 	defer cancel()
-	ferr := w.append(failCtx, a, TypeAttemptFailed, client.AttemptFailed{Attempt: a.number, Error: err.Error()})
+	ferr := w.append(failCtx, a, client.TypeAttemptFailed, client.AttemptFailed{Attempt: a.number, Error: err.Error()})
 	switch {
 	case errors.Is(ferr, errFenced):
 		return w.fence(failCtx, a)
@@ -278,9 +338,9 @@ func (w *Worker) end(ctx context.Context, a attempt, done *job.Done, err error) 
 	return err
 }
 
-func (w *Worker) fence(ctx context.Context, a attempt) error {
-	_, err := w.root.Append(ctx, a.job.ID, a.guard(func(Job) (event.Event, error) {
-		return event.Event{}, fmt.Errorf("job %s: %w", a.job.ID, errUnfenced)
+func (w *Worker) fence(ctx context.Context, a *attempt) error {
+	_, err := w.root.Append(ctx, a.id, a.guard(func(Job) (event.Event, error) {
+		return event.Event{}, fmt.Errorf("job %s: %w", a.id, errUnfenced)
 	}))
 	if err == nil || errors.Is(err, errSuperseded) || errors.Is(err, ErrEnded) {
 		return nil
@@ -288,44 +348,48 @@ func (w *Worker) fence(ctx context.Context, a attempt) error {
 	return err
 }
 
-func (w *Worker) complete(ctx context.Context, a attempt, done *job.Done) error {
+func (w *Worker) complete(ctx context.Context, a *attempt, done *job.Done) error {
 	return w.guarded(ctx, a, func(j Job) (event.Event, error) {
 		m := j.Results()
 		m.Attempts[a.index].Done = done
-		return a.event(TypeCompleted, m)
+		return a.event(client.TypeCompleted, m, a.started)
 	})
 }
 
-func (w *Worker) append(ctx context.Context, a attempt, typ string, v any) error {
-	return w.guarded(ctx, a, func(Job) (event.Event, error) { return a.event(typ, v) })
+func (w *Worker) append(ctx context.Context, a *attempt, typ string, v any) error {
+	return w.guarded(ctx, a, func(Job) (event.Event, error) { return a.event(typ, v, a.started) })
 }
 
-func (w *Worker) guarded(ctx context.Context, a attempt, decide Decide) error {
-	appended, err := w.root.Append(ctx, a.job.ID, a.guard(decide))
-	if err == nil && appended.Event.Type == TypeCancelled {
-		return fmt.Errorf("job %s: %w", a.job.ID, errCancelled)
+func (w *Worker) guarded(ctx context.Context, a *attempt, decide Decide) error {
+	appended, err := w.root.AppendFrom(ctx, a.held, a.guard(decide))
+	if err != nil {
+		return err
 	}
-	return err
+	a.held = appended.Fold
+	if appended.Event.Type == client.TypeCancelled {
+		return fmt.Errorf("job %s: %w", a.id, errCancelled)
+	}
+	return nil
 }
 
 func (a attempt) guard(decide Decide) Decide {
 	return func(j Job) (event.Event, error) {
 		switch {
 		case len(j.Attempts)-1 != a.index:
-			return event.Event{}, fmt.Errorf("job %s: %w", a.job.ID, errSuperseded)
+			return event.Event{}, fmt.Errorf("job %s: %w", a.id, errSuperseded)
 		case j.CancelRequested:
-			return event.Event{Type: TypeCancelled, Extensions: map[string]string{ExtCausation: j.cancelRequest}}, nil
+			return event.Event{Type: client.TypeCancelled, Extensions: map[string]string{client.ExtCausation: j.cancelRequest}}, nil
 		}
 		return decide(j)
 	}
 }
 
-func (a attempt) event(typ string, v any) (event.Event, error) {
+func (a attempt) event(typ string, v any, cause string) (event.Event, error) {
 	data, err := json.Marshal(v)
 	if err != nil {
-		return event.Event{}, fmt.Errorf("job %s: %s: %w", a.job.ID, typ, err)
+		return event.Event{}, fmt.Errorf("job %s: %s: %w", a.id, typ, err)
 	}
-	return event.Event{Type: typ, Data: data, Extensions: map[string]string{ExtCausation: a.started}}, nil
+	return event.Event{Type: typ, Data: data, Extensions: map[string]string{client.ExtCausation: cause}}, nil
 }
 
 const noOutcome = "the job's last attempt ended with no outcome"
@@ -375,9 +439,9 @@ func (d *DeadLetters) Handle(ctx context.Context, work Work) error {
 		if j.Sequence == 0 {
 			return event.Event{}, fmt.Errorf("job %s: %w", work.Job, ErrNotFound)
 		}
-		e := event.Event{Type: TypeFailed, Data: data}
+		e := event.Event{Type: client.TypeFailed, Data: data}
 		if j.startedEvent != "" {
-			e.Extensions = map[string]string{ExtCausation: j.startedEvent}
+			e.Extensions = map[string]string{client.ExtCausation: j.startedEvent}
 		}
 		return e, nil
 	})

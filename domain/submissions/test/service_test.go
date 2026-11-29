@@ -220,7 +220,7 @@ func TestSubmit_QueuesTheJob(t *testing.T) {
 	}
 
 	events := f.events(t, j.ID)
-	if len(events) != 1 || events[0].Type != jobs.TypeQueued {
+	if len(events) != 1 || events[0].Type != client.TypeQueued {
 		t.Fatalf("events = %+v, want one queued", events)
 	}
 	var q client.Queued
@@ -234,7 +234,7 @@ func TestSubmit_QueuesTheJob(t *testing.T) {
 	if got, _ := json.Marshal(q); string(got) != string(must(json.Marshal(wantQ))) {
 		t.Errorf("queued = %s, want %s", got, must(json.Marshal(wantQ)))
 	}
-	if _, ok := events[0].Extensions[jobs.ExtCausation]; ok {
+	if _, ok := events[0].Extensions[client.ExtCausation]; ok {
 		t.Errorf("queued carries a causationid, want none: a Command causes it")
 	}
 }
@@ -259,9 +259,9 @@ func TestSubmit_EnqueuesUnderAnIDDerivedFromTheJob(t *testing.T) {
 		t.Fatalf("enqueued %d events, want 1", len(enqueued))
 	}
 	e := enqueued[0]
-	if e.ID != j.ID || e.Source != jobs.Source || e.Type != jobs.TypeWork || e.Subject != j.ID {
+	if e.ID != j.ID || e.Source != client.Source || e.Type != jobs.TypeWork || e.Subject != j.ID {
 		t.Errorf("work event id %q source %q type %q subject %q, want id and subject the job's %s, source %s, type %s",
-			e.ID, e.Source, e.Type, e.Subject, j.ID, jobs.Source, jobs.TypeWork)
+			e.ID, e.Source, e.Type, e.Subject, j.ID, client.Source, jobs.TypeWork)
 	}
 	if string(e.Data) != `{"job":"`+j.ID+`"}` {
 		t.Errorf("work data = %s, want {\"job\":%q}", e.Data, j.ID)
@@ -423,7 +423,7 @@ func TestSubmit_RetryCompletesTheStepsACrashLeftUndone(t *testing.T) {
 	if j.ID != job || j.State != client.StateQueued {
 		t.Errorf("the retry returned job %s %s, want the recorded job %s queued", j.ID, j.State, job)
 	}
-	if events := f.events(t, job); len(events) != 1 || events[0].Type != jobs.TypeQueued {
+	if events := f.events(t, job); len(events) != 1 || events[0].Type != client.TypeQueued {
 		t.Errorf("events = %+v, want one queued", events)
 	}
 	if stored := f.queue.stored(t); len(stored) != 1 || stored[0].ID != job {
@@ -440,7 +440,7 @@ func TestSubmit_RetryOfAStartedJobEnqueuesNothing(t *testing.T) {
 		t.Fatalf("Submit: %v", err)
 	}
 	if _, err := f.root.Append(t.Context(), first.ID, func(jobs.Job) (event.Event, error) {
-		return event.Event{Type: jobs.TypeStarted, Data: []byte(`{"attempt":1,"replica":"bunrei-0","profile":{}}`)}, nil
+		return event.Event{Type: client.TypeStarted, Data: []byte(`{"attempt":1,"replica":"bunrei-0","profile":{}}`)}, nil
 	}); err != nil {
 		t.Fatalf("Append started: %v", err)
 	}
@@ -479,7 +479,7 @@ func TestSubmit_ConcurrentSubmitsOfOneIDQueueOneJob(t *testing.T) {
 	if j.ID != other.ID || j != other {
 		t.Errorf("the Submits returned %+v and %+v, want one job", j, other)
 	}
-	if events := f.events(t, j.ID); len(events) != 1 || events[0].Type != jobs.TypeQueued {
+	if events := f.events(t, j.ID); len(events) != 1 || events[0].Type != client.TypeQueued {
 		t.Errorf("events = %+v, want one queued", events)
 	}
 	if stored := f.queue.stored(t); len(stored) != 1 || stored[0].ID != j.ID {
@@ -656,7 +656,7 @@ func TestCompleteUpload_QueuesTheJobFromTheRecord(t *testing.T) {
 	}
 
 	events := f.events(t, job)
-	if len(events) != 1 || events[0].Type != jobs.TypeQueued {
+	if len(events) != 1 || events[0].Type != client.TypeQueued {
 		t.Fatalf("events = %+v, want one queued", events)
 	}
 	if string(events[0].Data) != string(must(json.Marshal(q))) {

@@ -7,48 +7,6 @@ import (
 	"github.com/JaimeStill/capstone-bunrei/client"
 )
 
-// The job's 13 event types, each bunrei.job. followed by its name. The data each carries, and the
-// layer that produces it, are the events note's: client's [client.Queued], [client.Started],
-// [client.Manifest], [client.AttemptFailed], and [client.Failed]; docproc's dispatch.Event for a
-// part, an output, and a warning; docinfer's Inference and Batch; and docinfer job's Checkpoint.
-// TypeCancelRequested and TypeCancelled carry no data.
-const (
-	TypeQueued          = "bunrei.job.queued"
-	TypeStarted         = "bunrei.job.started"
-	TypePart            = "bunrei.job.part"
-	TypeOutput          = "bunrei.job.output"
-	TypeWarning         = "bunrei.job.warning"
-	TypeInference       = "bunrei.job.inference"
-	TypeBatch           = "bunrei.job.batch"
-	TypeCheckpoint      = "bunrei.job.checkpoint"
-	TypeCancelRequested = "bunrei.job.cancel_requested"
-	TypeCompleted       = "bunrei.job.completed"
-	TypeAttemptFailed   = "bunrei.job.attempt.failed"
-	TypeFailed          = "bunrei.job.failed"
-	TypeCancelled       = "bunrei.job.cancelled"
-)
-
-// The extension attributes of a job's events. The caller sets ExtCausation, and on a batch
-// ExtBatchDigest and ExtBatchChunks; the [Service] stamps the rest.
-const (
-	ExtCorrelation = "correlationid"
-	ExtCausation   = "causationid"
-	ExtLayer       = "layer"
-	ExtSequence    = "jobsequence"
-	ExtBatchDigest = "batchdigest"
-	ExtBatchChunks = "batchchunks"
-)
-
-// The layers that produce a job's events, the values of [ExtLayer].
-const (
-	LayerBunrei   = "bunrei"
-	LayerDocproc  = "docproc"
-	LayerDocinfer = "docinfer"
-)
-
-// Source is the source of every event Bunrei appends: the service, never a replica.
-const Source = "bunrei"
-
 // TypeWork is the type of the event that puts a job on the work queue, its data a [Work].
 const TypeWork = "bunrei.work"
 
@@ -58,25 +16,25 @@ type Work struct {
 }
 
 var layers = map[string]string{
-	TypeQueued:          LayerBunrei,
-	TypeStarted:         LayerBunrei,
-	TypePart:            LayerDocproc,
-	TypeOutput:          LayerDocproc,
-	TypeWarning:         LayerDocproc,
-	TypeInference:       LayerDocinfer,
-	TypeBatch:           LayerDocinfer,
-	TypeCheckpoint:      LayerDocinfer,
-	TypeCancelRequested: LayerBunrei,
-	TypeCompleted:       LayerBunrei,
-	TypeAttemptFailed:   LayerBunrei,
-	TypeFailed:          LayerBunrei,
-	TypeCancelled:       LayerBunrei,
+	client.TypeQueued:          client.LayerBunrei,
+	client.TypeStarted:         client.LayerBunrei,
+	client.TypePart:            client.LayerDocproc,
+	client.TypeOutput:          client.LayerDocproc,
+	client.TypeWarning:         client.LayerDocproc,
+	client.TypeInference:       client.LayerDocinfer,
+	client.TypeBatch:           client.LayerDocinfer,
+	client.TypeCheckpoint:      client.LayerDocinfer,
+	client.TypeCancelRequested: client.LayerBunrei,
+	client.TypeCompleted:       client.LayerBunrei,
+	client.TypeAttemptFailed:   client.LayerBunrei,
+	client.TypeFailed:          client.LayerBunrei,
+	client.TypeCancelled:       client.LayerBunrei,
 }
 
 var schemas = map[string]string{
-	LayerBunrei:   "urn:standards-lab:bunrei:client:" + client.Version,
-	LayerDocproc:  "urn:standards-lab:docproc:dispatch:" + dispatch.Version,
-	LayerDocinfer: "urn:standards-lab:docinfer:" + docinfer.Version,
+	client.LayerBunrei:   "urn:standards-lab:bunrei:client:" + client.Version,
+	client.LayerDocproc:  "urn:standards-lab:docproc:dispatch:" + dispatch.Version,
+	client.LayerDocinfer: "urn:standards-lab:docinfer:" + docinfer.Version,
 }
 
 func (s *Service) subject(job string) string { return s.prefix + "." + job }
