@@ -113,3 +113,12 @@ with its provider. The integration tier runs outside the service's process and b
 clients to read beneath the API: the harness opens a pool through go-database's `postgres`, and
 the jobs and streams tests connect through nats.go. The boundary is a convention held in review;
 no linter enforces it.
+
+## The graph tests
+
+`internal/app`'s graph tests check the composition itself. Each `Nodes` field names its node
+(go-core's `graphtest.CheckNames`). A Build of the root set, `App.Roots` plus the lifecycle
+configuration node, builds exactly what `Run` builds; in it the server is alone in the top layer,
+a reactor sits below the server by its membership of the reactors group alone, and no order
+between nodes is dropped but one: the server's order after the reactors group, while the group
+is empty. Each check is shown failing on a fixture that breaks it, with the layer table.

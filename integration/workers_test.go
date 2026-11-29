@@ -9,11 +9,11 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/json/jsontext"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,8 +24,8 @@ import (
 	"uuid"
 
 	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/docinfer/job"
 	"github.com/standards-lab/docproc/dispatch"
-	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-core/process/processtest"
 	"github.com/standards-lab/go-web-sdk/webtest"
@@ -34,86 +34,14 @@ import (
 	"github.com/JaimeStill/capstone-bunrei/integration"
 )
 
-const (
-	dimensions     = 1024
-	passage        = "passage: "
-	recoveryMarker = "the paragraph the first instance never finishes"
-)
-
-type inference struct {
-	*aitest.Endpoint
-	hold func(text string) bool
-
-	mu       sync.Mutex
-	embedded []string
-	held     chan struct{}
-	once     sync.Once
-}
-
-func newInference(t *testing.T, hold func(text string) bool) *inference {
-	t.Helper()
-	g := &inference{hold: hold, held: make(chan struct{})}
-	g.Endpoint = aitest.Serve(t, aitest.Routes{
-		Models: func(context.Context, aitest.ModelsRequest) aitest.Reply {
-			var r aitest.ModelsReply
-			for _, e := range integration.Listing {
-				r.Entries = append(r.Entries, jsontext.Value(e))
-			}
-			return r
-		},
-		Tokenize: func(_ context.Context, req aitest.TokenizeRequest) aitest.Reply {
-			return aitest.TokenizeReply{Count: len(strings.Fields(req.Prompt))}
-		},
-		Embeddings: g.embed,
-		ChatCompletions: func(ctx context.Context, req aitest.ChatRequest) aitest.Reply {
-			if g.hold != nil && g.hold(req.Messages[len(req.Messages)-1].Text) {
-				return g.park(ctx)
-			}
-			return aitest.ChatReply{Chunks: []string{`{}`}, PromptTokens: 4, CompletionTokens: 1}
-		},
-	})
-	return g
-}
+const recoveryMarker = "the paragraph the first instance never finishes"
 
 func stalled(t *testing.T) *inference {
 	return newInference(t, func(string) bool { return true })
 }
 
-func (g *inference) embed(ctx context.Context, req aitest.EmbeddingRequest) aitest.Reply {
-	if g.hold != nil && slices.ContainsFunc(req.Input, g.hold) {
-		return g.park(ctx)
-	}
-	vectors := make([][]float32, len(req.Input))
-	for i := range vectors {
-		vectors[i] = make([]float32, dimensions)
-		vectors[i][0] = float32(i + 1)
-	}
-	g.mu.Lock()
-	for _, text := range req.Input {
-		g.embedded = append(g.embedded, strings.TrimPrefix(text, passage))
-	}
-	g.mu.Unlock()
-	return aitest.EmbeddingsReply{Vectors: vectors, PromptTokens: len(req.Input)}
-}
-
-func (g *inference) park(ctx context.Context) aitest.Reply {
-	g.once.Do(func() { close(g.held) })
-	<-ctx.Done()
-	return aitest.ErrorReply{Status: http.StatusServiceUnavailable, Message: "parked"}
-}
-
-func (g *inference) answered() []string {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return slices.Clone(g.embedded)
-}
-
 func gatewayOf(g *inference) integration.Options {
 	return integration.Options{Gateway: g.Endpoint}
-}
-
-func pending(j client.Job) bool {
-	return j.State == client.StateQueued || j.State == client.StateRunning
 }
 
 func sameJob(a, b client.Job) bool {
@@ -133,16 +61,6 @@ func awaitState(t *testing.T, c *webtest.Client, id string, state client.State) 
 		return j.State == state
 	})
 	return j
-}
-
-func ofType(es []event.Event, typ string) []event.Event {
-	var out []event.Event
-	for _, e := range es {
-		if e.Type == typ {
-			out = append(out, e)
-		}
-	}
-	return out
 }
 
 func textSubmit(content string) client.Submit {
@@ -444,5 +362,165 @@ func reEmitted(t *testing.T, es []event.Event, starts []event.Event, got client.
 	}
 	if got.Manifest == nil || got.Manifest.Digest != want.Digest {
 		t.Errorf("GetJob manifest = %+v, want completed's", got.Manifest)
+	}
+}
+
+func mbox(id string, messages, words int) []byte {
+	var b strings.Builder
+	for i := 1; i <= messages; i++ {
+		ws := make([]string, words)
+		for k := range ws {
+			ws[k] = fmt.Sprintf("%sm%dw%d", id, i, k)
+		}
+		fmt.Fprintf(&b, "From sender@example.com Mon Jan  1 00:%02d:00 2024\n", i)
+		fmt.Fprintf(&b, "From: Sender <sender@example.com>\nTo: Reader <reader@example.com>\n")
+		fmt.Fprintf(&b, "Subject: Message %d\nDate: Mon, 1 Jan 2024 00:%02d:00 +0000\n", i, i)
+		fmt.Fprintf(&b, "Message-ID: <%s.%d@example.com>\nContent-Type: text/plain; charset=utf-8\n\n", id, i)
+		fmt.Fprintf(&b, "%s\n\n", strings.Join(ws, " "))
+	}
+	return []byte(b.String())
+}
+
+func messagesIn(id, text string) []int {
+	var found []int
+	for _, m := range regexp.MustCompile(regexp.QuoteMeta(id)+`m(\d+)w`).FindAllStringSubmatch(text, -1) {
+		n, _ := strconv.Atoi(m[1])
+		if !slices.Contains(found, n) {
+			found = append(found, n)
+		}
+	}
+	return found
+}
+
+func cursors(t *testing.T, es []event.Event) []uint64 {
+	t.Helper()
+	var afters []uint64
+	for _, e := range ofType(es, client.TypeOutput) {
+		if after := decodeEvent[dispatch.Event](t, e).After; after != 0 {
+			afters = append(afters, after)
+		}
+	}
+	return afters
+}
+
+func lastCheckpoint(t *testing.T, es []event.Event) uint64 {
+	t.Helper()
+	var after uint64
+	for _, e := range ofType(es, client.TypeCheckpoint) {
+		after = decodeEvent[job.Checkpoint](t, e).After
+	}
+	return after
+}
+
+func TestWorkers_AKilledInstancesMailStoreJobResumesFromItsCheckpoint(t *testing.T) {
+	const messages, heldMessage = 12, 8
+	id := strings.ReplaceAll(uuid.NewV7().String(), "-", "")
+	env := []string{
+		"BUNREI_NATS_QUEUE_STREAM=RESUME_" + strings.ToUpper(id),
+		"BUNREI_NATS_QUEUE_SUBJECT=resume." + id + ".work",
+		"BUNREI_NATS_QUEUE_DEAD_LETTER=resume." + id + ".work.dead",
+		"BUNREI_JOBS_CHECKPOINT_EVERY=1",
+		"BUNREI_JOBS_WORK_WORKER_ACK_WAIT=2s",
+		"BUNREI_JOBS_WORK_WORKER_BACKOFF=100ms",
+		"BUNREI_JOBS_INDEX_LEASE=2s",
+	}
+	var once sync.Once
+	g := newInference(t, func(text string) bool {
+		holds := false
+		if strings.HasPrefix(text, passage) && slices.Contains(messagesIn(id, text), heldMessage) {
+			once.Do(func() { holds = true })
+		}
+		return holds
+	})
+	opts := integration.Options{Gateway: g.Endpoint, Env: env}
+	first := integration.Start(t, opts)
+	js := jetStream(t)
+	db := integration.Database(t)
+	ctx := context.Background()
+
+	submit := client.Submit{
+		ID:        "submit-" + uuid.NewV7().String(),
+		Profile:   "standard@v1",
+		Name:      "store.mbox",
+		MediaType: "application/mbox",
+		Content:   mbox(id, messages, 40),
+	}
+	j := webtest.Decode[client.Job](t, first.Client().Post(t, "/api/jobs", submit), http.StatusAccepted)
+	select {
+	case <-g.held:
+	case <-time.After(processtest.Failsafe):
+		t.Fatalf("the first instance never asked for message %d's embedding:\n%s", heldMessage, first.Output())
+	}
+	var startedFirst event.Event
+	var checkpoint uint64
+	processtest.WaitFor(t, "the first attempt's checkpoint", func() bool {
+		es := jobEvents(t, js, j.ID)
+		if starts := ofType(es, client.TypeStarted); len(starts) == 1 {
+			startedFirst = starts[0]
+		}
+		checkpoint = lastCheckpoint(t, es)
+		return startedFirst.ID != "" && checkpoint >= 2
+	})
+	kill(t, first)
+	checkpoint = lastCheckpoint(t, jobEvents(t, js, j.ID))
+	if checkpoint >= heldMessage {
+		t.Fatalf("the first attempt's checkpoint is after message %d, want one before the held message %d", checkpoint, heldMessage)
+	}
+
+	finished := g.answered()
+	keys := embeddingKeys(t, startedFirst, finished)
+	if _, err := db.ExecContext(ctx, "DELETE FROM docinfer_cache WHERE key = ANY($1)", keys); err != nil {
+		t.Fatalf("drop the first attempt's cached embeddings: %v", err)
+	}
+
+	second := integration.Start(t, opts)
+	got := awaitState(t, second.Client(), j.ID, client.StateCompleted)
+
+	events := subjectEvents(t, j.ID)
+	starts := ofType(events, client.TypeStarted)
+	if len(starts) != 2 {
+		t.Fatalf("BUNREI_JOBS holds %d started events, want the killed attempt's and the other instance's", len(starts))
+	}
+	cut := slices.IndexFunc(events, func(e event.Event) bool { return e.ID == starts[1].ID })
+	before, after := events[:cut], events[cut+1:]
+	if c := lastCheckpoint(t, before); c != checkpoint {
+		t.Fatalf("the first attempt's last checkpoint = %d, want the %d read before the kill", c, checkpoint)
+	}
+
+	resumed := cursors(t, after)
+	if len(resumed) == 0 || resumed[0] != checkpoint+1 {
+		t.Errorf("the second attempt's message cursors = %v, want them to start at message %d, after the checkpoint", resumed, checkpoint+1)
+	}
+	for _, c := range resumed {
+		if c <= checkpoint {
+			t.Errorf("the second attempt dispatched message %d again, at or before the checkpoint %d", c, checkpoint)
+		}
+	}
+	all := slices.Concat(cursors(t, before), resumed)
+	for m := uint64(1); m <= messages; m++ {
+		if !slices.Contains(all, m) {
+			t.Errorf("no attempt dispatched message %d; cursors %v", m, all)
+		}
+	}
+
+	again := g.answered()[len(finished):]
+	var embedded []int
+	for _, text := range again {
+		embedded = append(embedded, messagesIn(id, text)...)
+	}
+	for _, m := range embedded {
+		if uint64(m) <= checkpoint {
+			t.Errorf("the other instance embedded message %d, at or before the checkpoint %d, with its cache dropped; want it never dispatched again", m, checkpoint)
+		}
+	}
+	if !slices.Contains(embedded, heldMessage) {
+		t.Errorf("the other instance embedded messages %v, want the held message %d among them", embedded, heldMessage)
+	}
+
+	if m := got.Manifest; m == nil || len(m.Attempts) != 2 || m.Attempts[1].Done == nil {
+		t.Fatalf("GetJob manifest = %+v, want two attempts, the second carrying a Done", got.Manifest)
+	}
+	if code := second.Stop(t); code != 0 {
+		t.Fatalf("exit = %d, want 0:\n%s", code, second.Output())
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/standards-lab/docinfer"
@@ -144,11 +145,13 @@ func New(cfg Config) (*Set, error) {
 }
 
 // Start empties the working directory's contents, keeping the directory; builds the stages from
-// the run settings' stage options with the Config's Exclude and an empty tool Env; logs the stage
-// table; opens the index; builds one dispatcher over the stages, the index, the content store,
-// and the working directory, under the run settings' limits, release bound, and content writes;
-// and builds one runner per pipeline over it. It requires no route. On an error it holds no
-// runner and leaves no index open.
+// the run settings' stage options with the Config's Exclude, an empty tool Env, and LibreOfficeExec
+// set, so every tool, soffice included, runs through the exec runner; logs the stage table;
+// refuses a route the stages report missing, naming each with its row's reason, since every route
+// not in Exclude is required; opens the index; builds one dispatcher over the stages, the index,
+// the content store, and the working directory, under the run settings' limits, release bound,
+// and content writes; and builds one runner per pipeline over it. On an error it holds no runner
+// and leaves no index open.
 func (s *Set) Start(ctx context.Context) error {
 	if err := empty(s.cfg.Dir); err != nil {
 		return err
@@ -156,11 +159,15 @@ func (s *Set) Start(ctx context.Context) error {
 	opts := s.cfg.Run.Stages
 	opts.Exclude = slices.Clone(s.cfg.Exclude)
 	opts.Env = nil
+	opts.LibreOfficeExec = true
 	set, err := s.cfg.Build(ctx, opts)
 	if err != nil {
 		return fmt.Errorf("runners: stages: %w", err)
 	}
 	s.logTable(set)
+	if err := missing(set); err != nil {
+		return err
+	}
 
 	index, err := s.cfg.OpenIndex(ctx)
 	if err != nil {
@@ -248,6 +255,20 @@ func (s *Set) Resolve(name string, prompts pipelines.Prompts) (Resolved, bool, e
 	}
 	s.current[name] = current{sent: want, resolved: r}
 	return r, true, nil
+}
+
+func missing(set stages.Set) error {
+	var routes []string
+	for _, r := range set.Rows {
+		if r.State == dispatch.Missing {
+			routes = append(routes, fmt.Sprintf("%s (%s)", r.Route, r.Reason))
+		}
+	}
+	if len(routes) == 0 {
+		return nil
+	}
+	return fmt.Errorf("required routes missing, each to be provided or named in jobs.exclude: %s",
+		strings.Join(routes, "; "))
 }
 
 func empty(dir string) error {

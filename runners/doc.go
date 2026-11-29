@@ -8,10 +8,12 @@
 // that doesn't exist or isn't a directory, and opens nothing. [Set.Start], which the lifecycle
 // runs at startup once the pipelines have started, empties the working directory's contents,
 // never the directory itself, since a process that died left its files there; builds docproc's
-// stages from the run settings with the excluded routes and an empty tool Env; logs the stage
-// table, one record per tool and one per route; opens the index; builds the dispatcher; and
-// builds one docinfer job.Runner per pipeline, each profile's current runner. It requires no
-// route: a route without its tools has no processor, which its stage row says. [Set.Runner] looks
+// stages from the run settings with the excluded routes, an empty tool Env, and LibreOfficeExec
+// set, so every tool, soffice included, runs through the exec runner under the run settings'
+// bounds, soffice's its own; logs the stage table, one record per tool and one per route; refuses
+// to start while a route not excluded is missing, naming each with the reason its stage row
+// gives, since every route not excluded is required; opens the index; builds the dispatcher; and
+// builds one docinfer job.Runner per pipeline, each profile's current runner. [Set.Runner] looks
 // a profile's current runner up by its versioned name, [Set.Names] lists the names, and
 // [Set.Shutdown] closes the index.
 //

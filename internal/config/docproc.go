@@ -51,9 +51,9 @@ func (c *DocprocConfig) Merge(src *DocprocConfig) {
 // upper-cased, sets that key: its value is read as JSON, or as a JSON string when it isn't JSON,
 // so BUNREI_DOCPROC_UNIT_TIMEOUT=10m sets "10m". An empty variable sets nothing, and a variable
 // naming no docproc key is refused. A refused value is named by its source, the variable it came
-// from or else its key. Decode's refusals stand: every key but concurrency, pdf_dpi, audio_limit,
-// and output_writes is required, and a set 0 for concurrency, pdf_dpi, or output_writes is
-// refused. An empty prefix disables the overrides.
+// from or else its key. Decode's refusals stand: every key but soffice_memory, concurrency,
+// pdf_dpi, audio_limit, and output_writes is required, and a set 0 for concurrency, pdf_dpi, or
+// output_writes is refused. An empty prefix disables the overrides.
 func (c *DocprocConfig) Finalize(envPrefix string) error {
 	if c.Keys == nil {
 		c.Keys = map[string]json.RawMessage{}

@@ -20,6 +20,7 @@
     "url": "nats://127.0.0.1:4226"
   },
   "jobs": {
-    "work_dir": "tmp/work"
+    "work_dir": "tmp/work",
+    "exclude": ["office", "onenote"]
   }
 }

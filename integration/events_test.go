@@ -5,7 +5,6 @@ package integration_test
 import (
 	"context"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -51,15 +50,6 @@ func utf16le(text string, lone bool) []byte {
 		b = binary.LittleEndian.AppendUint16(b, 0xd800)
 	}
 	return b
-}
-
-func decodeEvent[T any](t *testing.T, e event.Event) T {
-	t.Helper()
-	var v T
-	if err := json.Unmarshal(e.Data, &v); err != nil {
-		t.Fatalf("%s %s data: %v", e.Type, e.ID, err)
-	}
-	return v
 }
 
 func causedBy(t *testing.T, e event.Event, want string) {
@@ -140,12 +130,4 @@ func TestEvents_EveryContentUpdateIsOnTheJobsSubjectCausedByItsPart(t *testing.T
 	if code := s.Stop(t); code != 0 {
 		t.Fatalf("exit = %d, want 0:\n%s", code, s.Output())
 	}
-}
-
-func eventTypes(es []event.Event) []string {
-	ts := make([]string, len(es))
-	for i, e := range es {
-		ts[i] = e.Type
-	}
-	return ts
 }

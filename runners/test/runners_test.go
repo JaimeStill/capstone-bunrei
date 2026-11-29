@@ -72,7 +72,7 @@ func newFixture(t *testing.T, names ...string) *fixture {
 	f.cfg = runners.Config{
 		Dir: t.TempDir(),
 		Run: settings.Run{
-			Stages:       stages.Options{Timeout: time.Minute, Env: []string{"FROM_SETTINGS=1"}},
+			Stages:       stages.Options{Timeout: time.Minute, Env: []string{"FROM_SETTINGS=1"}, LibreOfficeMemory: 8 << 30},
 			OutputWrites: 1,
 		},
 		Exclude: []route.Route{"video"},
@@ -85,7 +85,6 @@ func newFixture(t *testing.T, names ...string) *fixture {
 				},
 				Rows: []dispatch.Row{
 					{Route: "text", State: dispatch.Wired, Stage: dispatch.Identity{Name: "text"}},
-					{Route: "document", State: dispatch.Missing, Reason: "gs: not found"},
 					{Route: "video", State: dispatch.Excluded, Reason: "excluded"},
 				},
 			}, nil
@@ -158,7 +157,7 @@ func TestStart_EmptiesTheWorkingDirectoryAndKeepsIt(t *testing.T) {
 	}
 }
 
-func TestStart_BuildsTheStagesWithTheExcludedRoutesAndNoEnv(t *testing.T) {
+func TestStart_BuildsTheStagesWithTheExcludedRoutesNoEnvAndExecSoffice(t *testing.T) {
 	f := newFixture(t)
 	if err := f.newSet(t).Start(t.Context()); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -176,6 +175,69 @@ func TestStart_BuildsTheStagesWithTheExcludedRoutesAndNoEnv(t *testing.T) {
 	if opts.Timeout != time.Minute {
 		t.Errorf("Timeout = %s, want the run settings' 1m", opts.Timeout)
 	}
+	if !opts.LibreOfficeExec {
+		t.Error("LibreOfficeExec = false, want soffice run through the exec runner")
+	}
+	if opts.LibreOfficeMemory != 8<<30 {
+		t.Errorf("LibreOfficeMemory = %d, want the run settings' 8 GiB", opts.LibreOfficeMemory)
+	}
+}
+
+func TestStart_RefusesAMissingRouteNamingItsReason(t *testing.T) {
+	f := newFixture(t, "standard@v1")
+	f.cfg.Build = func(context.Context, stages.Options) (stages.Set, error) {
+		return stages.Set{Rows: []dispatch.Row{
+			{Route: "text", State: dispatch.Wired, Stage: dispatch.Identity{Name: "text"}},
+			{Route: "document", State: dispatch.Missing, Reason: "gs: not found"},
+			{Route: "office", State: dispatch.Missing, Reason: "docproc-ooxml: not found"},
+			{Route: "video", State: dispatch.Excluded, Reason: "excluded"},
+		}}, nil
+	}
+	opened := false
+	f.cfg.OpenIndex = func(context.Context) (runners.Index, error) {
+		opened = true
+		return f.index, nil
+	}
+	s := f.newSet(t)
+
+	err := s.Start(t.Context())
+	if err == nil {
+		t.Fatal("Start = nil, want a refusal of the missing routes")
+	}
+	if !strings.HasPrefix(err.Error(), "required routes missing") {
+		t.Errorf("Start = %v, want it to begin with the refusal, the lifecycle naming the runners", err)
+	}
+	for _, want := range []string{"document (gs: not found)", "office (docproc-ooxml: not found)", "jobs.exclude"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Start = %v, want it to name %s", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "video") {
+		t.Errorf("Start = %v, want the excluded video route allowed", err)
+	}
+	if !strings.Contains(f.log.String(), `msg="docproc stage" route=document state=missing reason="gs: not found"`) {
+		t.Errorf("log = %q, want the stage table logged before the refusal", f.log.String())
+	}
+	if opened {
+		t.Error("Start opened the index after refusing the routes")
+	}
+	if got := s.Names(); len(got) != 0 {
+		t.Errorf("Names after a refused Start = %v, want none", got)
+	}
+}
+
+func TestStart_AllowsAnExcludedRoute(t *testing.T) {
+	f := newFixture(t, "standard@v1")
+	f.cfg.Build = func(context.Context, stages.Options) (stages.Set, error) {
+		return stages.Set{Rows: []dispatch.Row{
+			{Route: "text", State: dispatch.Wired, Stage: dispatch.Identity{Name: "text"}},
+			{Route: "document", State: dispatch.Excluded, Reason: "excluded"},
+		}}, nil
+	}
+
+	if err := f.newSet(t).Start(t.Context()); err != nil {
+		t.Errorf("Start = %v, want an excluded route allowed", err)
+	}
 }
 
 func TestStart_LogsTheStageTable(t *testing.T) {
@@ -188,7 +250,6 @@ func TestStart_LogsTheStageTable(t *testing.T) {
 		`msg="docproc tool" program=qpdf version=11.9 minimum=11.0 from=/usr/bin/qpdf`,
 		`msg="docproc tool" program=gs version=- minimum=10.0 from="not found"`,
 		`msg="docproc stage" route=text state=wired stage=text tools=none`,
-		`msg="docproc stage" route=document state=missing reason="gs: not found"`,
 		`msg="docproc stage" route=video state=excluded reason=excluded`,
 	} {
 		if !strings.Contains(out, want) {

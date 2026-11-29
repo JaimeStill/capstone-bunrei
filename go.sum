@@ -61,8 +61,8 @@ github.com/standards-lab/docinfer v0.7.0 h1:/VOOtiPOij0SXgjprEqbwAMwP2wYRRF4Xyle
 github.com/standards-lab/docinfer v0.7.0/go.mod h1:YDrqRLHDUge/Jq2ko3pVUW0iN7On/pksKhHnRpHMz6k=
 github.com/standards-lab/docinfer/postgres v0.1.5 h1:c6Ih60TNl9JAk3u97ph0dSAFeSypp4m/YMgiUsgv0Oc=
 github.com/standards-lab/docinfer/postgres v0.1.5/go.mod h1:X3471kKmbegnLfIHnmdWEkh16/A3Dmf6rooqcUIcA4c=
-github.com/standards-lab/docproc v0.11.0 h1:TC1Q+IMZbf2KKkpMuUrjN5Fe5cn2Dftyegh7sCuDlxg=
-github.com/standards-lab/docproc v0.11.0/go.mod h1:ZA8JYQPooA6YA84b00Lpu5AiSL2VSj/u7QnenltqVBA=
+github.com/standards-lab/docproc v0.12.0 h1:fKof6WCaze3tu+sCI5cx3OgsH5s86Aus65DBsQNA0Mg=
+github.com/standards-lab/docproc v0.12.0/go.mod h1:ZA8JYQPooA6YA84b00Lpu5AiSL2VSj/u7QnenltqVBA=
 github.com/standards-lab/docproc/postgres v0.1.9 h1:NCDZf73rUdr1gY6E87GYvxt++EE2k4IsdJ1UUddBSWI=
 github.com/standards-lab/docproc/postgres v0.1.9/go.mod h1:vO/jnyJEf3rq0/cGys6zXnx3ncqKIZpINT2l4gwNzlw=
 github.com/standards-lab/docproc/storage v0.1.9 h1:EDBg3cFtAAH67pCKRsDxZxka5MoYqF/PJYjXeV1eyr8=
@@ -75,10 +75,10 @@ github.com/standards-lab/go-database v0.13.0 h1:xBiN+gZE2Q0x+S/N0DgaDNqT9feHxcu4
 github.com/standards-lab/go-database v0.13.0/go.mod h1:M4jca1wtAP4MUDAdLa+lgvBGAzyfc8A1EdpVaQssXfc=
 github.com/standards-lab/go-database/postgres v0.7.0 h1:M4mGIgcMT3mil+DqEAMjm5sN64OZsO1U6LUKCc8lOmg=
 github.com/standards-lab/go-database/postgres v0.7.0/go.mod h1:QOYOCHvQXhXZnaKis7lOX5363bNvPRD5Ef82JPaXCJY=
-github.com/standards-lab/go-messaging v0.7.0 h1:r5ufCEwktVxfz2JISZfcl41883e96clXnUgzO+Wf6h4=
-github.com/standards-lab/go-messaging v0.7.0/go.mod h1:UJ6DJFYtW8//UZTs/JXmgjr9Jw8Xw496L0V4IA9oFdw=
-github.com/standards-lab/go-messaging/nats v0.7.0 h1:Uae9NAMQEqgj2zAGJuSxcixh6i5JGVOwQ0o7/q0I1DQ=
-github.com/standards-lab/go-messaging/nats v0.7.0/go.mod h1:cmgs0LcwcuPuUdkv1qRAXw+cr4KX5SHHuCWUg5I3DXk=
+github.com/standards-lab/go-messaging v0.8.0 h1:xks7QoJfwnKyg5O6ZNraArPoS+eU9kx7JYwKNOzKIps=
+github.com/standards-lab/go-messaging v0.8.0/go.mod h1:UJ6DJFYtW8//UZTs/JXmgjr9Jw8Xw496L0V4IA9oFdw=
+github.com/standards-lab/go-messaging/nats v0.8.0 h1:0G0ouN0Lt5q7Qx4maak8Bu49xk19uV72PaXUuykuRpU=
+github.com/standards-lab/go-messaging/nats v0.8.0/go.mod h1:5enaAIOdqiwYNc0JwXDIr/+SIR+nkqnNrgiifxgbuoA=
 github.com/standards-lab/go-messaging/postgres v0.6.0 h1:L5j/sqsOw0XD1LcB4BAbKZ41G5yMEYv2D9TF1A4HEBk=
 github.com/standards-lab/go-messaging/postgres v0.6.0/go.mod h1:4bSR+5bgGRL/a2WJXMPczQIYITB4EfiJU/f/xPTYSd8=
 github.com/standards-lab/go-storage v0.8.0 h1:r2irs88NfmHRzBBOd9eTYdgS4rqrR6pm/aLaLiL/Gd4=

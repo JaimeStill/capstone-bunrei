@@ -103,6 +103,7 @@
   },
   "docproc": {
     "tool_memory": 2147483648,
+    "soffice_memory": 8589934592,
     "unit_timeout": "10m",
     "stream_idle": "2m",
     "max_parts": 100000,

@@ -40,11 +40,23 @@
 //   - [Service] is one running process: [Service.Addr], [Service.URL], and
 //     [Service.Client] reach it, and the embedded processtest.Process
 //     stops it and reads its output and exit code.
+//   - [RunImage] runs Bunrei's service image, BUNREI_IMAGE or
+//     capstone-bunrei:local, as a container on the host's network, pointed
+//     at the same stack and stand-in gateway, with a fresh volume at its
+//     work_dir and no route excluded, and returns once it is live.
+//     [Container] reaches it through [Container.URL] and
+//     [Container.Client] and reads its log through [Container.Log]; every
+//     container and volume it creates carries [ImageLabel]. [Poll] bounds
+//     a wait at a multiple of the processtest failsafe, for a container's
+//     start or a job of the image's real tools.
 //
 // The harness is untagged, so the unit tier type-checks it on every pull
-// request; the suite files carry the integration tag. The live tier's one
-// test carries the live tag instead: it builds the service's pipelines node
-// over the base configuration, with an in-memory cache, and embeds one text
-// through the starting profile against the real model gateway, skipping
-// when AI_GATEWAY_TOKEN is unset.
+// request; the suite files carry the integration tag. The image tier's file
+// carries the image tag: it runs every docproc route through the service
+// image's own tools, one input per route, as mise run image runs it, and
+// shares the suite's stand-in gateway and journal reads, whose file carries
+// both tags. The live tier's one test carries the live tag: it builds the
+// service's pipelines node over the base configuration, with an in-memory
+// cache, and embeds one text through the starting profile against the real
+// model gateway, skipping when AI_GATEWAY_TOKEN is unset.
 package integration

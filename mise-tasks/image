@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#MISE description="Build the service image, start the isolated compose stack on its own project name and ports, run the image tier against a container of the image on the host's network pointed at the stack, print the stack's logs on a failure (the tier prints the container's), and tear the stack, the tier's containers, and every volume down"
+set -e
+export COMPOSE_PROJECT_NAME=capstone-bunrei-image NATS_PORT=4228 POSTGRES_PORT=5444 SEAWEEDFS_S3_PORT=8339
+label=capstone-bunrei.tier=image
+trap 'rc=$?; [ $rc -eq 0 ] || docker compose logs; docker ps -aq --filter label=$label | xargs -r docker rm -f; docker volume ls -q --filter label=$label | xargs -r docker volume rm; docker compose down -v; exit $rc' EXIT
+mise run image:build
+docker compose up -d --wait --build
+BUNREI_IMAGE=capstone-bunrei:local \
+BUNREI_DATABASE_HOST=127.0.0.1 BUNREI_DATABASE_PORT=$POSTGRES_PORT BUNREI_DATABASE_PASSWORD=app \
+BUNREI_STORAGE_ENDPOINT=http://127.0.0.1:$SEAWEEDFS_S3_PORT BUNREI_STORAGE_ACCOUNT=admin BUNREI_STORAGE_KEY=secret \
+BUNREI_NATS_URL=nats://127.0.0.1:$NATS_PORT BUNREI_NATS_QUEUE_URL=nats://127.0.0.1:$NATS_PORT \
+go test -count=1 -timeout 20m -tags image ./integration/

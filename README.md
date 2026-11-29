@@ -36,18 +36,20 @@ file tasks in [`mise-tasks/`](mise-tasks/). An agent (`MISE_ENV=agent`) also has
 | Task | Command | What it does |
 |------|---------|--------------|
 | `mise run check` | build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `lint-context`, `lint-references`, `scripts/check/secrets.sh` | The one read-only check, as CI runs it, through the step scripts in `scripts/check/`; the context and reference lints also run at the git top level when the project is nested |
-| `mise run currency` | `bash scripts/currency.sh` | Report requirements, Go version, tools, and action pins behind their latest |
-| `mise run upgrade` | `go mod edit -go=<current minor> -toolchain=none`, `go get <direct>@latest`, `go mod tidy`, `mise upgrade --bump --local` | Upgrade the go directive, requirements, and tools, rewriting `go.mod` and `mise.toml` |
+| `mise run currency` | `bash scripts/currency.sh` | Report requirements, Go version, tools, action and Dockerfile pins behind their latest |
+| `mise run upgrade` | `go mod edit -go=<current minor> -toolchain=none`, `go get <direct>@latest`, `go mod tidy`, `mise upgrade --bump --local`, then the Dockerfile's pins | Upgrade the go directive, requirements, tools, and the root Dockerfile's pins, rewriting `go.mod`, `mise.toml`, and `Dockerfile` |
 | `mise run build` | `go build -o bin/ ./...` | Build the commands into the git-ignored `bin/` |
 | `mise run serve` | `go run ./cmd/server` | Run the service locally, with the gateway key ([Secrets](#secrets)) |
 | `mise run integration` | `docker compose up -d --wait --build`, then `go test -race -count=1 -tags integration ./integration/` | Run the integration tier against the built service on the isolated compose stack, then tear the stack down |
+| `mise run image:build` | `docker buildx build --load -t capstone-bunrei:local .` | Build the [service image](docs/image.md) for this host's platform |
+| `mise run image` | `mise run image:build`, then as `integration` with `-tags image` | Run the image tier against the built image on an isolated compose stack, then tear it down |
 | `mise run test:live` | `go test -race -count=1 -v -tags live -run '^TestLive' ./integration/` | Run the live tier against the real model gateway, with the gateway key ([Secrets](#secrets)) |
 | `mise run fmt` | `gofmt -w .` | Format the source |
 | `mise run tidy` | `go mod tidy` | Reconcile module requirements |
 
 ## Testing
 
-Bunrei has three test tiers. The unit tier is hermetic and runs on every pull request:
+Bunrei has four test tiers. The unit tier is hermetic and runs on every pull request:
 `go test -race ./...`, touching no service, network, or disk. The integration tier is the
 `integration` package: an untagged harness that builds `cmd/server` once, runs it as a subprocess
 configured by `BUNREI_*` variables on a port it reserved, and drives it through its HTTP surface,
@@ -62,26 +64,21 @@ starting profile against the real model gateway and embeds one text under the ga
 skips without `AI_GATEWAY_TOKEN`, and no CI job runs it; `mise run test:live` runs it with the
 key ([Secrets](docs/secrets.md)).
 
+The image tier, under the `image` tag, runs the [service image](docs/image.md#the-image-tier) on
+the compose stack; CI runs it on push to main and on demand.
+
 Tests are black-box: golangci-lint's `testpackage` keeps every test in its package's `_test`
 package. A package's unit tests live in `<pkg>/test/`, and `internal/app`'s fixtures in the internal
 [`apptest`](internal/app/apptest/doc.go) package. The one white-box file, `export_test.go`, stays
 beside the source and exports only a clock or probe hook. `cmd/server` has no unit tests; the
 integration tier runs it (`architecture/standards/go-elemental/principles/tests-and-docs.md`).
 
-`internal/app`'s graph tests check the composition itself. Each `Nodes` field names its node
-(go-core's `graphtest.CheckNames`). A Build of the root set, `App.Roots` plus the lifecycle
-configuration node, builds exactly what `Run` builds; in it the server is alone in the top layer,
-a reactor sits below the server by its membership of the reactors group alone, and no order
-between nodes is dropped but one: the server's order after the reactors group, while the group
-is empty. Each check is shown failing on a fixture that breaks it, with the layer table.
-
 The suite asserts the baseline (boot, both probes, the drain, and, through `integration.Run`, a bad
 `BUNREI_*` value failing the configuration load) and, beside it, each built capability: the schema's
 tables, the content and input stores' round-trips, the provisioned streams, the job root over NATS,
 and a sweep pass deleting an aged object. The suite runs on Bunrei's compose stack (NATS,
-PostgreSQL, and SeaweedFS): `mise run integration` boots it as an isolated compose project on its
-own ports, runs the suite, and tears it down with its volumes on exit, so a developer's stack and
-data are never touched. [Compose](compose/README.md) describes the stack.
+PostgreSQL, and SeaweedFS), which `mise run integration` boots as an isolated compose project and
+tears down with its volumes on exit; [The test stack](compose/README.md) describes it.
 
 ## Configuration
 
@@ -91,7 +88,8 @@ Configuration layers in a fixed precedence, later sources winning:
 2. `config.<BUNREI_ENV>.json` — the environment overlay; `mise.toml` sets `BUNREI_ENV=local`, which
    activates the committed `config.local.json`: the loopback host, debug logging, the addresses of
    the capstone's development stack (NATS on 4226, `postgres-bunrei` on 5439, and the SeaweedFS
-   S3 gateway on 8335), and `tmp/work` as the `jobs` block's `work_dir`.
+   S3 gateway on 8335), `tmp/work` as the `jobs` block's `work_dir`, and the `office` and
+   `onenote` routes excluded, whose tools mise doesn't install.
 3. `secrets.json`, `secrets.<BUNREI_ENV>.json` — gitignored secret layers, holding the database
    password and the storage key; `secrets.example.json` shows their shape.
 4. `BUNREI_*` environment variables — the final override, each named for its block and key:

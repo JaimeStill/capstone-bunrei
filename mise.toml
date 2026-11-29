@@ -10,6 +10,7 @@ task.run_auto_install = false
 "aqua:FiloSottile/age" = "1.3.2"
 "aqua:google/go-containerregistry" = "0.22.1"
 "github:standards-lab/claude-plugins" = { version = "0.25.0", version_prefix = "marathon/v" }
+"github:standards-lab/docproc" = { version = "0.2.0", version_prefix = "tools/mail/v" }
 fnox = "1.50.0"
 go = "1.27.4"
 golangci-lint = "2.15.0"
@@ -29,6 +30,10 @@ run = "bash scripts/currency.sh"
 [tasks.build]
 description = "Build the module's commands into the git-ignored bin/"
 run = "go build -o bin/ ./..."
+
+[tasks."image:build"]
+description = "Build Bunrei's service image for this host's platform as capstone-bunrei:local"
+run = "docker buildx build --load -t capstone-bunrei:local ."
 
 [tasks.serve]
 description = "Create the local work_dir, tmp/work, and run the service locally, granted AI_GATEWAY_TOKEN, the consumer key it sends the model gateway"

@@ -89,15 +89,21 @@ depth 16 per dispatch, the bomb rule at 1000 × 1 GiB, 100,000 archive entries, 
 release, the PDF text layer read, 64M pixels a page, 2048-pixel video frames, and ImageMagick's
 256M pixels, 1 GiB of memory, 2 GiB of map, and 8 GiB of disk.
 
+Bunrei runs every tool through docproc's exec runner, soffice included, never in a container.
+The `soffice_memory` key bounds soffice's memory in whole bytes, and `tool_memory` bounds every
+other tool's; zero sets no bound. `config.json` sets `soffice_memory` to 8 GiB, because soffice
+fails under a 4 GiB bound.
+
 Each layer's block merges onto the one beneath it key by key, so an overlay or secrets file sets
 only the keys it changes, and a key set to `null` is unset. `BUNREI_DOCPROC_<KEY>`, the key
 upper-cased, overrides each key: its value is read as JSON, or as a JSON string when it isn't
 JSON, so `BUNREI_DOCPROC_MAX_PARTS=5000` sets a number and `BUNREI_DOCPROC_UNIT_TIMEOUT=10m` the
 string `"10m"`. Startup decodes the result with docproc's `settings.Decode` and refuses a value
 it refuses, naming the key, or the variable when the value came from one; startup also refuses a
-variable that names no key. Every key is required except `concurrency`, `pdf_dpi`, `audio_limit`,
-and `output_writes`, which take docproc's defaults (1, 150 DPI, 30s, and 1) when omitted. Startup
-refuses 0 for `concurrency`, `pdf_dpi`, or `output_writes`.
+variable that names no key. Every key is required except `soffice_memory`, which takes
+`tool_memory`'s value when omitted, and `concurrency`, `pdf_dpi`, `audio_limit`, and
+`output_writes`, which take docproc's defaults (1, 150 DPI, 30s, and 1). Startup refuses 0 for
+`concurrency`, `pdf_dpi`, or `output_writes`.
 
 ## Jobs
 
@@ -112,7 +118,10 @@ refuses 0 for `concurrency`, `pdf_dpi`, or `output_writes`.
   creates, and each integration test instance names its own temporary directory.
 - `exclude` lists docproc routes the replica builds no stage for, empty by default; startup
   refuses a name that isn't one of docproc's routes. `BUNREI_JOBS_EXCLUDE` separates them with
-  commas.
+  commas. Every route not excluded is required: startup refuses to run while the host lacks a
+  route's tools, naming each such route with the reason its stage row gives. Every route but
+  `text` needs a tool. `config.local.json` excludes `office` and `onenote`, whose tools mise
+  doesn't install.
 - `index_lease` (2m) and `index_flush` (256) are docproc's PostgreSQL index's claim lease and how
   many log items a claim buffers before it writes them.
 - `work_worker` sets the work queue's worker group: `max_deliver` (5), the attempts on one job;
@@ -131,7 +140,10 @@ acknowledgement margin.
 
 ### Sizing `work_dir`
 
-The consumer provisions the volume under `work_dir`. It needs at least `workers` × docproc's
-`max_bytes`, since every job may hold a whole dispatch's parts at once, plus the tools' scratch
-space, such as ImageMagick's `magick_disk`. Mount a volume without a quota like /tmp's, which a
-dispatch would outgrow. Each replica on a host needs its own `work_dir`.
+The deployment mounts the volume at `work_dir`; the [service image](image.md#the-work-volume)
+declares it, and the deployment sizes it. It needs at least `workers` × docproc's `max_bytes`,
+since every job may hold a whole dispatch's parts at once, plus the tools' scratch space, such as
+ImageMagick's `magick_disk`. Mount a volume without a quota like /tmp's, which a dispatch would
+outgrow. Each replica on a host needs its own `work_dir`. Point `TMPDIR` at it too, as the image
+does, so the tools' scratch lands on the sized volume and startup's emptying of `work_dir`
+reclaims the scratch a killed replica left.

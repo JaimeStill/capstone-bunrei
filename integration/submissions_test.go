@@ -15,7 +15,6 @@ import (
 	"time"
 	"uuid"
 
-	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/standards-lab/docinfer"
 	"github.com/standards-lab/go-core/event"
@@ -26,53 +25,6 @@ import (
 	"github.com/JaimeStill/capstone-bunrei/domain/jobs"
 	"github.com/JaimeStill/capstone-bunrei/integration"
 )
-
-func jetStream(t *testing.T) jetstream.JetStream {
-	t.Helper()
-	nc, err := natsgo.Connect(integration.NATSURL())
-	if err != nil {
-		t.Fatalf("connect to NATS: %v", err)
-	}
-	t.Cleanup(nc.Close)
-	js, err := jetstream.New(nc)
-	if err != nil {
-		t.Fatalf("JetStream: %v", err)
-	}
-	return js
-}
-
-func jobEvents(t *testing.T, js jetstream.JetStream, job string) []event.Event {
-	t.Helper()
-	ctx := context.Background()
-	stream, err := js.Stream(ctx, "BUNREI_JOBS")
-	if err != nil {
-		t.Fatalf("stream BUNREI_JOBS: %v", err)
-	}
-	subject := "bunrei.job." + job
-	info, err := stream.Info(ctx, jetstream.WithSubjectFilter(subject))
-	if err != nil {
-		t.Fatalf("stream info: %v", err)
-	}
-	var events []event.Event
-	for seq := info.State.FirstSeq; seq <= info.State.LastSeq; seq++ {
-		msg, err := stream.GetMsg(ctx, seq)
-		if errors.Is(err, jetstream.ErrMsgNotFound) {
-			continue
-		}
-		if err != nil {
-			t.Fatalf("message %d: %v", seq, err)
-		}
-		if msg.Subject != subject {
-			continue
-		}
-		e, err := event.Decode(event.Header(msg.Header), msg.Data)
-		if err != nil {
-			t.Fatalf("decode message %d: %v", seq, err)
-		}
-		events = append(events, e)
-	}
-	return events
-}
 
 func workMessages(t *testing.T, js jetstream.JetStream, job string) []event.Event {
 	t.Helper()
