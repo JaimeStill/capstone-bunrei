@@ -19,6 +19,7 @@ import (
 	"github.com/standards-lab/docproc/settings"
 	"github.com/standards-lab/docproc/stages"
 
+	"github.com/JaimeStill/capstone-bunrei/pipelines"
 	"github.com/JaimeStill/capstone-bunrei/runners"
 )
 
@@ -32,15 +33,30 @@ func (x *index) Close() error {
 	return nil
 }
 
-type pipelines []string
+type configured []string
 
-func (p pipelines) Names() []string { return p }
+func (p configured) Names() []string { return p }
 
-func (p pipelines) Pipeline(name string) (*docinfer.Pipeline, bool) {
+func (p configured) Pipeline(name string) (*docinfer.Pipeline, bool) {
 	if !slices.Contains(p, name) {
 		return nil, false
 	}
 	return &docinfer.Pipeline{}, true
+}
+
+func (p configured) Prompts(name string) (pipelines.Prompts, bool) {
+	if !slices.Contains(p, name) {
+		return pipelines.Prompts{}, false
+	}
+	return defaults(), true
+}
+
+func (p configured) Build(string, pipelines.Prompts) (*docinfer.Pipeline, error) {
+	return &docinfer.Pipeline{}, nil
+}
+
+func defaults() pipelines.Prompts {
+	return pipelines.Prompts{Vision: &pipelines.Prompt{Instructions: "Describe the image.", Specification: "Use Markdown."}}
 }
 
 type fixture struct {
@@ -76,7 +92,7 @@ func newFixture(t *testing.T, names ...string) *fixture {
 		},
 		OpenIndex:       func(context.Context) (runners.Index, error) { return f.index, nil },
 		Content:         dispatch.NewMemoryContent(),
-		Pipelines:       pipelines(names),
+		Pipelines:       configured(names),
 		CheckpointEvery: 100,
 		Logger:          slog.New(slog.NewTextHandler(f.log, nil)),
 	}

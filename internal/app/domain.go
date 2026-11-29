@@ -10,6 +10,7 @@ import (
 	"github.com/JaimeStill/capstone-bunrei/domain/prompts"
 	"github.com/JaimeStill/capstone-bunrei/domain/submissions"
 	"github.com/JaimeStill/capstone-bunrei/domain/uploads"
+	"github.com/JaimeStill/capstone-bunrei/runners"
 )
 
 func defineDomain(g *graph.Graph, n *Nodes) {
@@ -19,6 +20,7 @@ func defineDomain(g *graph.Graph, n *Nodes) {
 	n.Submissions = g.Define("submissions", n.newSubmissions, graph.After(n.Schema))
 	n.Outputs = g.Define("outputs", n.newOutputs, graph.After(n.Schema))
 	n.Prompts = g.Define("prompts", n.newPrompts, graph.After(n.Schema))
+	n.Resolver = g.Define("resolver", n.newResolver, graph.After(n.Schema))
 }
 
 func (n *Nodes) newJobs(s *graph.Scope) (*jobs.Service, error) {
@@ -28,7 +30,7 @@ func (n *Nodes) newJobs(s *graph.Scope) (*jobs.Service, error) {
 }
 
 func (n *Nodes) newProfiles(s *graph.Scope) (*profiles.Service, error) {
-	return profiles.New(s.Use(n.Pipelines)), nil
+	return profiles.New(s.Use(n.Pipelines), s.Use(n.Resolver)), nil
 }
 
 func (n *Nodes) newUploads(s *graph.Scope) (*uploads.Service, error) {
@@ -48,6 +50,10 @@ func (n *Nodes) newOutputs(s *graph.Scope) (*outputs.Service, error) {
 
 func (n *Nodes) newPrompts(s *graph.Scope) (*prompts.Service, error) {
 	return prompts.New(s.Use(n.SQL), s.Use(n.Pipelines)), nil
+}
+
+func (n *Nodes) newResolver(s *graph.Scope) (*runners.Resolver, error) {
+	return runners.NewResolver(s.Use(n.Runners), s.Use(n.Prompts)), nil
 }
 
 func mountAPI(s *graph.Scope, n *Nodes) *web.Group {

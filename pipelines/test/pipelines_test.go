@@ -9,6 +9,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/standards-lab/docinfer"
@@ -353,5 +354,87 @@ func TestStart_SendsTheBaseFilesPromptsUnchanged(t *testing.T) {
 	}
 	if transcription != "" {
 		t.Errorf("transcription prompt = %q, want none", transcription)
+	}
+}
+
+func TestBuild_TheDefaultPromptsBuildTheStartupProfileListingNothing(t *testing.T) {
+	var listings atomic.Int64
+	e := torii(t, func(ctx context.Context, req aitest.ModelsRequest) aitest.Reply {
+		listings.Add(1)
+		return listing(everyAlias...)(ctx, req)
+	})
+	p := newProfile(t, "standard@v1", e)
+	p.Specification = pipelines.Specification{Vision: "Use Markdown."}
+	set := newSet(t, p)
+	if err := set.Start(t.Context()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	listed := listings.Load()
+	startup, _ := set.Pipeline("standard@v1")
+
+	defaults, _ := set.Prompts("standard@v1")
+	built, err := set.Build("standard@v1", defaults)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if built == startup {
+		t.Error("Build returned the startup pipeline, want a new one")
+	}
+	if !reflect.DeepEqual(built.Profile(), startup.Profile()) {
+		t.Errorf("Build's Profile = %+v, want the startup pipeline's %+v", built.Profile(), startup.Profile())
+	}
+	if got := listings.Load(); got != listed {
+		t.Errorf("the endpoint listed its models %d times more on Build, want none", got-listed)
+	}
+}
+
+func TestBuild_OtherInstructionsChangeTheStagesIdentityAlone(t *testing.T) {
+	e := torii(t, listing(everyAlias...))
+	p := newProfile(t, "standard@v1", e)
+	p.Specification = pipelines.Specification{Vision: "Use Markdown."}
+	set := newSet(t, p)
+	if err := set.Start(t.Context()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	startup, _ := set.Profile("standard@v1")
+
+	others, _ := set.Prompts("standard@v1")
+	others.Vision.Instructions = "Describe the image tersely."
+	built, err := set.Build("standard@v1", others)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	got := built.Profile()
+	vision, _ := prompts(t, got)
+	if vision != "Describe the image tersely.\n\nUse Markdown." {
+		t.Errorf("vision prompt = %q, want the given instructions, a blank line, and the specification", vision)
+	}
+	if reflect.DeepEqual(got.Vision, startup.Vision) {
+		t.Error("vision's identity is the startup pipeline's, want it to differ with its prompt")
+	}
+	if !reflect.DeepEqual(got.Transcription, startup.Transcription) || !reflect.DeepEqual(got.Embeddings, startup.Embeddings) ||
+		!reflect.DeepEqual(got.Extraction, startup.Extraction) {
+		t.Errorf("Build's Profile = %+v, want every identity but vision's the startup pipeline's %+v", got, startup)
+	}
+	if still, _ := set.Profile("standard@v1"); !reflect.DeepEqual(still, startup) {
+		t.Error("the Set's pipeline changed after Build, want it the startup one")
+	}
+}
+
+func TestBuild_Refuses(t *testing.T) {
+	e := torii(t, listing(everyAlias...))
+	set := newSet(t, newProfile(t, "standard@v1", e))
+	defaults, _ := set.Prompts("standard@v1")
+	if _, err := set.Build("standard@v1", defaults); err == nil {
+		t.Error("Build before Start = nil, want a refusal")
+	}
+	if err := set.Start(t.Context()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if _, err := set.Build("standard@v9", defaults); err == nil || !strings.Contains(err.Error(), "standard@v9") {
+		t.Errorf("Build of a profile not configured = %v, want a refusal naming it", err)
+	}
+	if _, err := set.Build("standard@v1", pipelines.Prompts{Vision: defaults.Vision}); err == nil {
+		t.Error("Build leaving out a stage the profile runs = nil, want a refusal")
 	}
 }

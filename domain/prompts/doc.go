@@ -13,6 +13,12 @@
 // until an attempt start first resolves it and marks it used; from then on Update and Delete
 // are refused, the override's row locked from the check through the change.
 //
+// [Service.Resolve] is that resolution: the prompts a profile sends now, each stage's active
+// override's instructions in place of its default instructions beside the stage's configured
+// specification, read with each active override's row locked and marked used in one transaction,
+// keeping the time it was first used. [Service.Active] reads the same prompts and marks nothing.
+// The composition root hands them to the resolution an attempt start and ListProfiles share.
+//
 // Each Command that names a profile and stage checks them against the [Defaults] lookup the
 // composition root gives [New], the default prompts of the profiles Bunrei serves, and refuses a
 // profile it doesn't serve or a stage that profile doesn't run.
@@ -21,8 +27,8 @@
 //
 //   - [Defaults]: the lookup of the profiles an override may name and the stages each runs.
 //   - [Service], built by [New]: [Service.Create], [Service.Update], [Service.Delete],
-//     [Service.Activate], [Service.Deactivate], [Service.Get], [Service.List], and
-//     [Service.Current].
+//     [Service.Activate], [Service.Deactivate], [Service.Get], [Service.List],
+//     [Service.Current], [Service.Resolve], and [Service.Active].
 //   - [Routes] and [ProfileRoutes]: the route groups the composition root mounts, each refusal a
 //     problem typed by one of client's Problem constants.
 //   - [BodyLimit]: the most bytes a Command's body may hold.

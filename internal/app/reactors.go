@@ -88,8 +88,7 @@ func (n *Nodes) newWorkWorkers(s *graph.Scope) (Members, error) {
 	}
 	group := workerGroup(workGroup, "", cfg.NATSQueue.DeadLetter, cfg.Jobs.WorkWorker)
 	worker := jobs.NewWorker(s.Use(n.Jobs), jobs.WorkerConfig{
-		Runners:  s.Use(n.Runners),
-		Profiles: s.Use(n.Profiles),
+		Resolver: s.Use(n.Resolver),
 		Inputs:   s.Use(n.Input),
 		Worker:   group,
 		Replica:  replica,

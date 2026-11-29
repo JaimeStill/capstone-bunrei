@@ -16,6 +16,7 @@ import (
 	"github.com/standards-lab/go-messaging"
 
 	"github.com/JaimeStill/capstone-bunrei/client"
+	"github.com/JaimeStill/capstone-bunrei/runners"
 )
 
 var (
@@ -28,19 +29,13 @@ var (
 	errNoDeadLetter = errors.New("the delivery carries no dead letter")
 )
 
-// Runners is the lookup of a replica's docinfer job runners, one per processing profile it
-// serves.
-type Runners interface {
-	// Runner returns the runner of the profile name names, a versioned profile name, and whether
-	// the replica holds one.
-	Runner(name string) (*job.Runner, bool)
-}
-
-// Profiles is the lookup of the processing profiles' resolved docinfer Profiles.
-type Profiles interface {
-	// Profile returns the resolved docinfer Profile of the profile name names, a versioned
-	// profile name, and whether there is one.
-	Profile(name string) (docinfer.Profile, bool)
+// Resolver resolves the docinfer job runner an attempt of a processing profile starts on.
+type Resolver interface {
+	// Attempt resolves the prompts the profile name names, a versioned profile name, sends now,
+	// marking each active prompt override it resolves used, and returns the replica's runner
+	// whose pipeline sends them, with that pipeline's resolved docinfer Profile, and whether the
+	// replica serves the profile.
+	Attempt(ctx context.Context, name string) (runners.Resolved, bool, error)
 }
 
 // Inputs is the store a job's input is staged in by its SHA-256.
@@ -51,10 +46,8 @@ type Inputs interface {
 
 // WorkerConfig is what [NewWorker] builds a [Worker] from.
 type WorkerConfig struct {
-	// Runners is the replica's runner of each profile it serves.
-	Runners Runners
-	// Profiles is each profile's resolved docinfer Profile, which started carries.
-	Profiles Profiles
+	// Resolver resolves each attempt's runner and the resolved docinfer Profile started carries.
+	Resolver Resolver
 	// Inputs is the store the job's input is staged in.
 	Inputs Inputs
 	// Worker is the work queue's worker group the Worker handles deliveries of: its Final marks a
@@ -74,15 +67,13 @@ type Worker struct {
 }
 
 // NewWorker constructs the work queue's handler over root, the job root, and cfg. Construction
-// performs no I/O. A nil root, Runners, Profiles, or Inputs is a wiring defect and panics.
+// performs no I/O. A nil root, Resolver, or Inputs is a wiring defect and panics.
 func NewWorker(root *Service, cfg WorkerConfig) *Worker {
 	switch {
 	case root == nil:
 		panic("jobs: NewWorker: nil job root")
-	case cfg.Runners == nil:
-		panic("jobs: NewWorker: nil Runners")
-	case cfg.Profiles == nil:
-		panic("jobs: NewWorker: nil Profiles")
+	case cfg.Resolver == nil:
+		panic("jobs: NewWorker: nil Resolver")
 	case cfg.Inputs == nil:
 		panic("jobs: NewWorker: nil Inputs")
 	}
@@ -104,20 +95,23 @@ type attempt struct {
 // event.Permanent dead-letters it, and any other error redelivers it, or on the job's last
 // delivery dead-letters it.
 //
-// Handle first decides from the job as folded, in one guarded append:
+// Handle first loads the job and, unless it has ended or its cancellation is requested, resolves
+// its attempt through the Resolver: the prompts the job's profile sends now, each active prompt
+// override marked used, and the runner whose pipeline sends them with its resolved Profile, one
+// value. A job whose profile the replica has no runner for fails the attempt with ErrUnserved,
+// as transient, and an error of the resolution fails it as transient too; nothing is appended.
+// Handle then decides from the job as folded, in one guarded append:
 //
 //   - a job that has ended is acknowledged, and nothing is appended;
 //   - a job whose cancellation is requested gets cancelled, caused by its cancel_requested, and is
 //     acknowledged without starting;
-//   - a job whose profile the replica has no runner or no resolved Profile for fails the attempt
-//     with ErrUnserved, as transient, and nothing is appended;
 //   - any other job gets started, caused by its queued: the delivery's attempt, the Replica, and
-//     the profile's resolved Profile.
+//     the resolved Profile.
 //
 // A job with no events, or whose ID is no UUID, is refused as permanent.
 //
-// The attempt then runs the job's input, opened from Inputs by its SHA-256, through the profile's
-// runner, After at the job's last checkpoint, the queued event's three extracts, and Final when
+// The attempt then runs the job's input, opened from Inputs by its SHA-256, through the resolved
+// runner, which it keeps to its end whatever the profile's runner becomes, After at the job's last checkpoint, the queued event's three extracts, and Final when
 // the delivery is the worker's last. Each checkpoint the run yields appends checkpoint, caused by
 // the attempt's started; the run's other updates append nothing. Its Done appends completed,
 // caused by the started, whose Manifest is the job's Results with the attempt's entry carrying
@@ -184,8 +178,27 @@ func (w *Worker) follow(ctx context.Context, a attempt, stop context.CancelCause
 	}
 }
 
+func (w *Worker) resolve(ctx context.Context, id string) (runners.Resolved, error) {
+	j, _, err := w.root.Load(ctx, id)
+	if err != nil || j.Ended() || j.CancelRequested {
+		return runners.Resolved{}, err
+	}
+	resolved, ok, err := w.cfg.Resolver.Attempt(ctx, j.Profile)
+	switch {
+	case err != nil:
+		return runners.Resolved{}, fmt.Errorf("job %s, profile %q: %w", id, j.Profile, err)
+	case !ok:
+		return runners.Resolved{}, fmt.Errorf("job %s, profile %q: %w", id, j.Profile, ErrUnserved)
+	}
+	return resolved, nil
+}
+
 func (w *Worker) start(ctx context.Context, id string) (attempt, bool, error) {
 	a := attempt{number: messaging.Attempt(ctx), final: w.cfg.Worker.Final(ctx)}
+	resolved, err := w.resolve(ctx, id)
+	if err != nil {
+		return attempt{}, false, err
+	}
 	appended, err := w.root.Append(ctx, id, func(j Job) (event.Event, error) {
 		switch {
 		case j.Sequence == 0:
@@ -193,13 +206,8 @@ func (w *Worker) start(ctx context.Context, id string) (attempt, bool, error) {
 		case j.CancelRequested:
 			return event.Event{Type: TypeCancelled, Extensions: map[string]string{ExtCausation: j.cancelRequest}}, nil
 		}
-		runner, ok := w.cfg.Runners.Runner(j.Profile)
-		profile, resolved := w.cfg.Profiles.Profile(j.Profile)
-		if !ok || !resolved {
-			return event.Event{}, fmt.Errorf("job %s, profile %q: %w", id, j.Profile, ErrUnserved)
-		}
-		a.runner = runner
-		data, err := json.Marshal(client.Started{Attempt: a.number, Replica: w.cfg.Replica, Profile: profile})
+		a.runner = resolved.Runner
+		data, err := json.Marshal(client.Started{Attempt: a.number, Replica: w.cfg.Replica, Profile: resolved.Profile})
 		if err != nil {
 			return event.Event{}, fmt.Errorf("job %s: started: %w", id, err)
 		}

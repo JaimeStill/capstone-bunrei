@@ -63,9 +63,12 @@ func (p Profile) prompts() Prompts {
 	return prompts
 }
 
-func (p Profile) composed() profile.Settings {
+func (p Profile) composed(prompts Prompts) (profile.Settings, error) {
+	defaults := p.prompts()
+	if (prompts.Vision == nil) != (defaults.Vision == nil) || (prompts.Transcription == nil) != (defaults.Transcription == nil) {
+		return profile.Settings{}, fmt.Errorf("profile %q: the prompts name other stages than the profile runs", p.Name)
+	}
 	s := p.Settings
-	prompts := p.prompts()
 	if s.Vision != nil {
 		v := *s.Vision
 		v.Prompt = prompts.Vision.Compose()
@@ -76,7 +79,7 @@ func (p Profile) composed() profile.Settings {
 		t.Prompt = prompts.Transcription.Compose()
 		s.Transcription = &t
 	}
-	return s
+	return s, nil
 }
 
 // Config is what [New] builds a [Set] from.
@@ -96,6 +99,8 @@ type Set struct {
 	cfg       Config
 	profiles  map[string]Profile
 	pipelines map[string]*docinfer.Pipeline
+	models    map[string][]profile.Model
+	cache     docinfer.Cache
 }
 
 // New returns the Set of cfg's profiles, unstarted. A nil Bounds or OpenCache, two profiles of one
@@ -128,8 +133,8 @@ func New(cfg Config) *Set {
 // Start opens the cache; composes each profile's vision and transcription prompts with
 // [Prompt.Compose], its settings' prompt the instructions beside its specification; resolves each
 // profile's served models through its clients with docinfer's profile.Resolve over the composed
-// settings; and builds each profile's pipeline with profile.New over them and the shared Bounds
-// and cache. It returns the joined error of every profile it couldn't resolve or build,
+// settings; builds each profile's pipeline with profile.New over them and the shared Bounds
+// and cache; and keeps each profile's served models for [Set.Build]. It returns the joined error of every profile it couldn't resolve or build,
 // each naming the profile and, from docinfer, the capability, and holds no pipeline then: a
 // replica serves every profile or none. A capability whose endpoint gave no model listing names
 // the listing's error too, such as a gateway's refusal of a missing key.
@@ -139,24 +144,33 @@ func (s *Set) Start(ctx context.Context) error {
 		return fmt.Errorf("pipelines: open the cache: %w", err)
 	}
 	built := make(map[string]*docinfer.Pipeline, len(s.cfg.Profiles))
+	resolved := make(map[string][]profile.Model, len(s.cfg.Profiles))
 	var errs []error
 	for _, p := range s.cfg.Profiles {
-		pipeline, err := build(ctx, p, s.cfg.Bounds, cache)
+		models, err := resolve(ctx, p)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		built[p.Name] = pipeline
+		pipeline, err := s.build(p, p.prompts(), models, cache)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		built[p.Name], resolved[p.Name] = pipeline, models
 	}
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
-	s.pipelines = built
+	s.pipelines, s.models, s.cache = built, resolved, cache
 	return nil
 }
 
-func build(ctx context.Context, p Profile, bounds *docinfer.Bounds, cache docinfer.Cache) (*docinfer.Pipeline, error) {
-	settings := p.composed()
+func resolve(ctx context.Context, p Profile) ([]profile.Model, error) {
+	settings, err := p.composed(p.prompts())
+	if err != nil {
+		return nil, err
+	}
 	models, err := profile.Resolve(ctx, settings, p.Clients)
 	if err != nil {
 		errs := []error{named(p.Name, err)}
@@ -167,17 +181,40 @@ func build(ctx context.Context, p Profile, bounds *docinfer.Bounds, cache docinf
 		}
 		return nil, errors.Join(errs...)
 	}
+	return models, nil
+}
+
+func (s *Set) build(p Profile, prompts Prompts, models []profile.Model, cache docinfer.Cache) (*docinfer.Pipeline, error) {
+	settings, err := p.composed(prompts)
+	if err != nil {
+		return nil, err
+	}
 	pipeline, err := profile.New(profile.Config{
 		Settings: settings,
 		Clients:  p.Clients,
 		Models:   models,
-		Bounds:   bounds,
+		Bounds:   s.cfg.Bounds,
 		Cache:    cache,
 	})
 	if err != nil {
 		return nil, named(p.Name, err)
 	}
 	return pipeline, nil
+}
+
+// Build returns a new pipeline of the profile name names whose vision and transcription send
+// prompts, each stage's composed with [Prompt.Compose]. It lists no model: it builds with
+// docinfer's profile.New over the served models Start resolved, and the Bounds and cache the
+// Set's pipelines share, so the pipeline of the profile's default prompts has the resolved
+// Profile of the one Start built. The pipeline [Set.Pipeline] returns is unchanged. It refuses a
+// profile the Set holds no pipeline of, before Start among them, and prompts that set a stage
+// the profile doesn't run or leave out one it runs.
+func (s *Set) Build(name string, prompts Prompts) (*docinfer.Pipeline, error) {
+	models, ok := s.models[name]
+	if !ok {
+		return nil, fmt.Errorf("pipelines: profile %q has no pipeline", name)
+	}
+	return s.build(s.profiles[name], prompts, models, s.cache)
 }
 
 func named(name string, err error) error {

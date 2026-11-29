@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	"github.com/JaimeStill/capstone-bunrei/integration"
 	"github.com/JaimeStill/capstone-bunrei/internal/config"
 	"github.com/JaimeStill/capstone-bunrei/internal/config/configtest"
+	"github.com/JaimeStill/capstone-bunrei/pipelines"
 )
 
 const visionSpecification = "Answer in the document's language."
@@ -452,5 +454,53 @@ func TestPrompts_ListPagesNewestFirstUnderItsFilters(t *testing.T) {
 		if got, _ := read(web.Query{Page: 1, Size: 10, Filters: tc.filters}); !slices.Equal(got, tc.want) {
 			t.Errorf("the %s overrides = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestPrompts_ResolveMarksTheActiveOverridesUsedOnceAndActiveMarksNothing(t *testing.T) {
+	o := composedPrompts(t)
+	ctx := context.Background()
+	terse := o.create(t, client.StageVision, "terse")
+	if _, err := o.service.Activate(ctx, terse.ID); err != nil {
+		t.Fatalf("Activate: %v", err)
+	}
+	idle := o.create(t, client.StageTranscription, "idle")
+	want := pipelines.Prompts{
+		Vision:        &pipelines.Prompt{Instructions: terse.Instructions, Specification: visionSpecification},
+		Transcription: &pipelines.Prompt{},
+	}
+
+	active, err := o.service.Active(ctx, o.profile)
+	if err != nil || !reflect.DeepEqual(active, want) {
+		t.Fatalf("Active = %+v, %v; want the override's instructions for vision and transcription's default", active, err)
+	}
+	if got := o.get(t, terse.ID); got.Used != nil {
+		t.Errorf("the override after Active = %+v, want it unused", got)
+	}
+
+	resolved, err := o.service.Resolve(ctx, o.profile)
+	if err != nil || !reflect.DeepEqual(resolved, want) {
+		t.Fatalf("Resolve = %+v, %v; want what Active returned", resolved, err)
+	}
+	first := o.get(t, terse.ID)
+	if first.Used == nil {
+		t.Fatalf("the override after Resolve = %+v, want its used time", first)
+	}
+	if got := o.get(t, idle.ID); got.Used != nil {
+		t.Errorf("an inactive override after Resolve = %+v, want it unused", got)
+	}
+	if _, err := o.service.Resolve(ctx, o.profile); err != nil {
+		t.Fatalf("Resolve again: %v", err)
+	}
+	if again := o.get(t, terse.ID); again.Used == nil || !again.Used.Equal(*first.Used) {
+		t.Errorf("the used time after a second Resolve = %v, want the first, %v", again.Used, first.Used)
+	}
+
+	silent, err := o.service.Resolve(ctx, o.silent)
+	if err != nil || silent.Vision == nil || silent.Vision.Instructions != "Describe the image." || silent.Transcription != nil {
+		t.Errorf("Resolve of a profile with no override and no transcription = %+v, %v; want vision's default alone", silent, err)
+	}
+	if _, err := o.service.Resolve(ctx, "standard@v9"); !errors.Is(err, prompts.ErrUnknownProfile) {
+		t.Errorf("Resolve of a profile not served = %v, want ErrUnknownProfile", err)
 	}
 }

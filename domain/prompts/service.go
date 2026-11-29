@@ -200,6 +200,55 @@ func (s *Service) Current(ctx context.Context, profile string, stage client.Stag
 	return current, nil
 }
 
+// Resolve returns the prompts profile, a versioned profile name, sends now, as an attempt start
+// resolves them: each stage the profile runs as its default prompt, the active override's
+// instructions in place of the default instructions when the stage has one, beside the stage's
+// configured specification. In one transaction it reads each stage's active override, its row
+// locked, and marks it used, keeping the time of an override already used; from then on Update
+// and Delete refuse it. It refuses a profile the lookup doesn't serve with ErrUnknownProfile.
+func (s *Service) Resolve(ctx context.Context, profile string) (pipelines.Prompts, error) {
+	return s.resolve(ctx, profile, s.store.use)
+}
+
+// Active returns the prompts profile sends now, as [Service.Resolve] does, and marks nothing
+// used.
+func (s *Service) Active(ctx context.Context, profile string) (pipelines.Prompts, error) {
+	return s.resolve(ctx, profile, s.store.actives)
+}
+
+func (s *Service) resolve(ctx context.Context, profile string, read func(context.Context, string, []client.Stage) (map[client.Stage]row, error)) (pipelines.Prompts, error) {
+	defaults, ok := s.defaults.Prompts(profile)
+	if !ok {
+		return pipelines.Prompts{}, fmt.Errorf("%w: %q is not served", ErrUnknownProfile, profile)
+	}
+	var stages []client.Stage
+	if defaults.Vision != nil {
+		stages = append(stages, client.StageVision)
+	}
+	if defaults.Transcription != nil {
+		stages = append(stages, client.StageTranscription)
+	}
+	found, err := read(ctx, profile, stages)
+	if err != nil {
+		return pipelines.Prompts{}, fmt.Errorf("resolve the prompts of %s: %w", profile, err)
+	}
+	return pipelines.Prompts{
+		Vision:        effective(defaults.Vision, found, client.StageVision),
+		Transcription: effective(defaults.Transcription, found, client.StageTranscription),
+	}, nil
+}
+
+func effective(def *pipelines.Prompt, found map[client.Stage]row, stage client.Stage) *pipelines.Prompt {
+	if def == nil {
+		return nil
+	}
+	p := *def
+	if r, ok := found[stage]; ok {
+		p.Instructions = r.Instructions
+	}
+	return &p
+}
+
 func directives(filters []web.Filter) ([]query.Filter, error) {
 	out := make([]query.Filter, 0, len(filters))
 	for _, f := range filters {

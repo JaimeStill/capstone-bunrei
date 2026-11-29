@@ -38,6 +38,7 @@ import (
 
 	"github.com/JaimeStill/capstone-bunrei/client"
 	"github.com/JaimeStill/capstone-bunrei/domain/jobs"
+	"github.com/JaimeStill/capstone-bunrei/runners"
 )
 
 const (
@@ -65,18 +66,28 @@ func messages(n int) string {
 	return strings.Join(lines, "\n")
 }
 
-type runnerSet map[string]*job.Runner
-
-func (r runnerSet) Runner(name string) (*job.Runner, bool) {
-	run, ok := r[name]
-	return run, ok
+type resolver struct {
+	mu       sync.Mutex
+	served   map[string]runners.Resolved
+	err      error
+	attempts []string
 }
 
-type profileSet map[string]docinfer.Profile
+func (r *resolver) Attempt(_ context.Context, name string) (runners.Resolved, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.attempts = append(r.attempts, name)
+	if r.err != nil {
+		return runners.Resolved{}, true, r.err
+	}
+	res, ok := r.served[name]
+	return res, ok, nil
+}
 
-func (p profileSet) Profile(name string) (docinfer.Profile, bool) {
-	pr, ok := p[name]
-	return pr, ok
+func (r *resolver) asked() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.attempts)
 }
 
 type failingContent struct {
@@ -113,6 +124,7 @@ type workFixture struct {
 	pipeline *docinfer.Pipeline
 	cache    *docinfer.MemoryCache
 	group    messaging.Worker
+	resolver *resolver
 
 	refuse func(ctx context.Context, text string) aitest.Reply
 
@@ -214,9 +226,9 @@ func (f *workFixture) worker(t *testing.T) *jobs.Worker {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.resolver = &resolver{served: map[string]runners.Resolved{served: {Runner: r, Profile: f.pipeline.Profile()}}}
 	return jobs.NewWorker(f.root, jobs.WorkerConfig{
-		Runners:  runnerSet{served: r},
-		Profiles: profileSet{served: f.pipeline.Profile()},
+		Resolver: f.resolver,
 		Inputs:   f.inputs,
 		Worker:   f.group,
 		Replica:  replica,
@@ -429,6 +441,9 @@ func TestWorker_AnEndedJobIsAcknowledgedAndNothingAppended(t *testing.T) {
 	if after := f.journal(t, id); len(after) != before {
 		t.Errorf("events = %v, want the %d before the delivery alone", types(after), before)
 	}
+	if asked := f.resolver.asked(); len(asked) != 0 {
+		t.Errorf("resolved %v, want no resolution for an ended job", asked)
+	}
 }
 
 func TestWorker_ACancelRequestedJobIsCancelledWithoutStarting(t *testing.T) {
@@ -449,6 +464,47 @@ func TestWorker_ACancelRequestedJobIsCancelledWithoutStarting(t *testing.T) {
 		t.Fatalf("events = %v, want %v", types(es), want)
 	}
 	causedBy(t, es[3], es[2].ID)
+	if asked := f.resolver.asked(); len(asked) != 0 {
+		t.Errorf("resolved %v, want no resolution for a job whose cancellation is requested", asked)
+	}
+}
+
+func TestWorker_StartedCarriesTheResolvedProfile(t *testing.T) {
+	f := newWorkFixture(t)
+	id := f.submit(t, served, messages(1), nil, true)
+	w := f.worker(t)
+	res := f.resolver.served[served]
+	res.Profile.Vision = &docinfer.Identity{Capability: docinfer.CapabilityVision, Model: "org/vision-1", Settings: `{"prompt":"Describe the image tersely."}`}
+	f.resolver.served[served] = res
+
+	out := f.deliver(t, w, 1)
+	if out[0].err != nil {
+		t.Fatalf("Handle = %v, want the job acknowledged", out[0].err)
+	}
+	if asked := f.resolver.asked(); !slices.Equal(asked, []string{served}) {
+		t.Errorf("resolved %v, want the job's profile once", asked)
+	}
+	s := decodeData[client.Started](t, f.journal(t, id)[1])
+	want, _ := json.Marshal(res.Profile)
+	if got, _ := json.Marshal(s.Profile); !bytes.Equal(got, want) {
+		t.Errorf("started profile = %s, want the resolved %s", got, want)
+	}
+}
+
+func TestWorker_AFailedResolutionFailsTheAttemptAsTransientAppendingNothing(t *testing.T) {
+	f := newWorkFixture(t)
+	id := f.submit(t, served, messages(1), nil, true)
+	w := f.worker(t)
+	refused := errors.New("the prompts are unreadable")
+	f.resolver.err = refused
+
+	out := f.deliver(t, w, 1)
+	if err := out[0].err; !errors.Is(err, refused) || event.IsPermanent(err) || errors.Is(err, jobs.ErrUnserved) {
+		t.Errorf("Handle = %v, want the resolution's error as transient", err)
+	}
+	if es := f.journal(t, id); !slices.Equal(types(es), []string{jobs.TypeQueued}) {
+		t.Errorf("events = %v, want queued alone", types(es))
+	}
 }
 
 func TestWorker_AnUnservedProfileFailsTheAttemptAsTransientAppendingNothing(t *testing.T) {

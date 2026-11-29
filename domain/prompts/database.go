@@ -51,10 +51,12 @@ type store struct {
 	db         *sqlate.DB
 	find       query.Rows[row]
 	active     query.Rows[row]
+	lockActive query.Rows[row]
 	lock       query.Rows[row]
 	create     query.Returning[row]
 	update     query.Returning[row]
 	delete     query.Statement
+	markUsed   query.Statement
 	deactivate query.Statement
 	setActive  query.Returning[row]
 	list       query.Projection[row]
@@ -67,10 +69,12 @@ func newStore(db *sqlate.DB) *store {
 		db:         db,
 		find:       stmts.Statement("find").Scan(scan),
 		active:     stmts.Statement("active").Scan(scan),
+		lockActive: stmts.Statement("lock_active").Scan(scan),
 		lock:       stmts.Statement("lock").Scan(scan),
 		create:     stmts.Statement("create").Returning(scan),
 		update:     stmts.Statement("update").Returning(scan),
 		delete:     stmts.Statement("delete"),
+		markUsed:   stmts.Statement("mark_used"),
 		deactivate: stmts.Statement("deactivate_pair"),
 		setActive:  stmts.Statement("set_active").Returning(scan),
 		list:       stmts.Statement("list").Project(scan),
@@ -91,6 +95,42 @@ func (s *store) activeFor(ctx context.Context, session sqlate.Session, profile s
 		return nil, err
 	}
 	return &r, nil
+}
+
+func (s *store) actives(ctx context.Context, profile string, stages []client.Stage) (map[client.Stage]row, error) {
+	found := map[client.Stage]row{}
+	for _, stage := range stages {
+		r, err := s.activeFor(ctx, s.db, profile, stage)
+		if err != nil {
+			return nil, err
+		}
+		if r != nil {
+			found[stage] = *r
+		}
+	}
+	return found, nil
+}
+
+func (s *store) use(ctx context.Context, profile string, stages []client.Stage) (map[client.Stage]row, error) {
+	return s.db.Transact(ctx, func(tx *sqlate.Tx) (map[client.Stage]row, error) {
+		found := map[client.Stage]row{}
+		for _, stage := range stages {
+			r, err := s.lockActive.One(ctx, tx, query.Args{"profile": profile, "stage": string(stage)})
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if r.Used == nil {
+				if _, err := s.markUsed.Exec(ctx, tx, query.Args{"id": r.ID}); err != nil {
+					return nil, err
+				}
+			}
+			found[stage] = r
+		}
+		return found, nil
+	}, nil)
 }
 
 func (s *store) insert(ctx context.Context, o override) (row, error) {

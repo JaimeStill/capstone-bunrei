@@ -16,8 +16,8 @@ var (
 	// ErrEnded reports an append to a job that has ended: completed, failed, or cancelled.
 	ErrEnded = errors.New("the job has ended; nothing is appended to it")
 
-	// ErrUnserved reports a delivery of a job whose profile the replica has no runner or no
-	// resolved Profile for: the attempt fails as transient, so another replica may take it.
+	// ErrUnserved reports a delivery of a job whose profile the replica has no runner for: the
+	// attempt fails as transient, so another replica may take it.
 	ErrUnserved = errors.New("the replica doesn't serve the job's profile")
 
 	// ErrInputMissing reports a job whose staged input the input store doesn't hold: the attempt

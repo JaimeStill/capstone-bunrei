@@ -69,7 +69,7 @@ type Nodes struct {
 	// docproc's PostgreSQL index on the sql. Runners is each profile's
 	// docinfer job runner over one dispatcher on the work_dir, the stages,
 	// that index, and the content, built at Start once the pipelines have
-	// started; the work workers Use it.
+	// started; the resolver Uses it.
 	LifecycleConfig *graph.Node[lifecycle.Config]
 	Logger          *graph.Node[*slog.Logger]
 	Database        *graph.Node[*database.DB]
@@ -92,11 +92,14 @@ type Nodes struct {
 	Schema *graph.Node[*admin.Service]
 
 	// Domain (domain.go): the job root over the job journal; ListProfiles
-	// over the pipelines; the uploads store over the sql and the storage;
-	// Submit over the sql, the profiles, the input, the job root, and the
-	// work queue; GetOutput over the content; and the prompt overrides
-	// over the sql and the pipelines' default prompts, each ordered after
-	// the schema as every domain node is. Submit, the job root,
+	// over the pipelines and the resolver; the uploads store over the sql
+	// and the storage; Submit over the sql, the profiles, the input, the
+	// job root, and the work queue; GetOutput over the content; the prompt
+	// overrides over the sql and the pipelines' default prompts; and the
+	// resolver, the runners package's Resolver over the runners and the
+	// prompt overrides, which an attempt start and ListProfiles resolve a
+	// profile's prompts and runner through; each ordered after the schema
+	// as every domain node is. Submit, the job root,
 	// ListProfiles, GetOutput, the prompt overrides, and the uploads store
 	// mount their routes, the uploads store's completing Submit's
 	// Complete, and the sweeper Uses the uploads store and Submit for
@@ -107,6 +110,7 @@ type Nodes struct {
 	Submissions *graph.Node[*submissions.Service]
 	Outputs     *graph.Node[*outputs.Service]
 	Prompts     *graph.Node[*prompts.Service]
+	Resolver    *graph.Node[*runners.Resolver]
 
 	// Reactors (reactors.go): the group each reactor joins with graph.In.
 	// A reactor is reached by no Use, so the group is one of [App.Roots],
@@ -119,7 +123,7 @@ type Nodes struct {
 	// expired completed upload records. It orders itself after the schema,
 	// so its passes find the tables the migrations create. WorkWorkers is
 	// the jobs block's workers members of the work queue's worker group,
-	// each running the jobs worker over the runners, and DeadLetterWorker
+	// each running the jobs worker over the resolver, and DeadLetterWorker
 	// the one member of the dead-letter worker group, ending each
 	// dead-lettered job; each runs through the runtime's Work on the work
 	// queue and orders itself after the schema and the runners, so it

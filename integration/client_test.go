@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 	"github.com/standards-lab/go-core/process/processtest"
 
 	"github.com/JaimeStill/capstone-bunrei/client"
+	"github.com/JaimeStill/capstone-bunrei/domain/jobs"
 	"github.com/JaimeStill/capstone-bunrei/integration"
 	"github.com/JaimeStill/capstone-bunrei/internal/config/configtest"
 )
@@ -557,6 +559,117 @@ func TestClient_AUsedPromptOverrideIsRefused(t *testing.T) {
 	wantProblem(t, "DeletePromptOverride of a used override", c.DeletePromptOverride(ctx, o.ID), client.ErrPromptOverrideUsed)
 	if got, err := c.GetPromptOverride(ctx, o.ID); err != nil || got.Used == nil || got.Name != "used" {
 		t.Errorf("GetPromptOverride = %+v, %v; want it unchanged, with its used time", got, err)
+	}
+
+	if code := s.Stop(t); code != 0 {
+		t.Fatalf("exit = %d, want 0:\n%s", code, s.Output())
+	}
+}
+
+func visionPrompt(t *testing.T, p client.Profile) string {
+	t.Helper()
+	if p.Resolved.Vision == nil {
+		t.Fatalf("%s has no vision identity", p.Name)
+	}
+	var settings struct {
+		Prompt string `json:"prompt"`
+	}
+	if err := json.Unmarshal([]byte(p.Resolved.Vision.Settings), &settings); err != nil {
+		t.Fatalf("%s vision settings %q: %v", p.Name, p.Resolved.Vision.Settings, err)
+	}
+	return settings.Prompt
+}
+
+func listed(t *testing.T, c *client.Client, name string) client.Profile {
+	t.Helper()
+	list, err := c.ListProfiles(context.Background())
+	if err != nil {
+		t.Fatalf("ListProfiles: %v", err)
+	}
+	for _, p := range list {
+		if p.Name == name {
+			return p
+		}
+	}
+	t.Fatalf("ListProfiles = %+v, want %s among them", list, name)
+	return client.Profile{}
+}
+
+func TestClient_AnAttemptStartResolvesTheActiveOverrideAndFreezesIt(t *testing.T) {
+	full := uniqueProfile("resolved")
+	specified := configtest.Profile(full, 1)
+	specified.Specification.Vision = visionSpecification
+	s := integration.Start(t, integration.Options{Gateway: newInference(t, nil).Endpoint, Env: []string{servedProfiles(t, specified)}})
+	c := protocol(t, s, http.DefaultTransport)
+	js := jetStream(t)
+	ctx := context.Background()
+	profile := full + "@v1"
+
+	byDefault := listed(t, c, profile)
+	if got, want := visionPrompt(t, byDefault), "Describe the image.\n\n"+visionSpecification; got != want {
+		t.Fatalf("ListProfiles vision prompt before activation = %q, want the default %q", got, want)
+	}
+	o, err := c.CreatePromptOverride(ctx, client.CreatePromptOverride{
+		Profile: profile, Stage: client.StageVision, Name: "terse", Instructions: "Describe the image tersely.",
+	})
+	if err != nil {
+		t.Fatalf("CreatePromptOverride: %v", err)
+	}
+	if _, err := c.ActivatePromptOverride(ctx, o.ID); err != nil {
+		t.Fatalf("ActivatePromptOverride: %v", err)
+	}
+	composed := "Describe the image tersely.\n\n" + visionSpecification
+
+	active := listed(t, c, profile)
+	if got := visionPrompt(t, active); got != composed {
+		t.Errorf("ListProfiles vision prompt after activation = %q, want the override's %q", got, composed)
+	}
+	if got, err := c.GetPromptOverride(ctx, o.ID); err != nil || got.Used != nil {
+		t.Errorf("GetPromptOverride after ListProfiles = %+v, %v; want it unused", got, err)
+	}
+
+	req := textSubmit("The attempt resolves its prompts at its start: " + uuid.NewV7().String())
+	req.Profile = profile
+	j, err := c.Submit(ctx, req)
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	var started client.Started
+	processtest.WaitFor(t, "the job's started", func() bool {
+		starts := ofType(jobEvents(t, js, j.ID), jobs.TypeStarted)
+		if len(starts) == 0 {
+			return false
+		}
+		if err := json.Unmarshal(starts[0].Data, &started); err != nil {
+			t.Fatalf("started data: %v", err)
+		}
+		return true
+	})
+	if got := visionPrompt(t, client.Profile{Name: "started", Resolved: started.Profile}); got != composed {
+		t.Errorf("started vision prompt = %q, want the override's %q", got, composed)
+	}
+	if !reflect.DeepEqual(started.Profile, active.Resolved) {
+		t.Errorf("started profile = %+v, want the one ListProfiles showed for the override, %+v", started.Profile, active.Resolved)
+	}
+	sum := hex.EncodeToString(sha256.New().Sum(nil))
+	if docinfer.Key(*started.Profile.Vision, sum) == docinfer.Key(*byDefault.Resolved.Vision, sum) {
+		t.Error("the started vision's cache key is the default's, want it to differ with the prompt")
+	}
+	if !reflect.DeepEqual(started.Profile.Embeddings, byDefault.Resolved.Embeddings) {
+		t.Errorf("started embeddings = %+v, want the default's %+v", started.Profile.Embeddings, byDefault.Resolved.Embeddings)
+	}
+
+	used, err := c.GetPromptOverride(ctx, o.ID)
+	if err != nil || used.Used == nil {
+		t.Fatalf("GetPromptOverride after the attempt start = %+v, %v; want its used time", used, err)
+	}
+	_, err = c.UpdatePromptOverride(ctx, client.UpdatePromptOverride{ID: o.ID, Profile: o.Profile, Stage: o.Stage, Name: "renamed", Instructions: "x"})
+	wantProblem(t, "UpdatePromptOverride of a resolved override", err, client.ErrPromptOverrideUsed)
+	wantProblem(t, "DeletePromptOverride of a resolved override", c.DeletePromptOverride(ctx, o.ID), client.ErrPromptOverrideUsed)
+
+	awaitState(t, s.Client(), j.ID, client.StateCompleted)
+	if again, err := c.GetPromptOverride(ctx, o.ID); err != nil || again.Used == nil || !again.Used.Equal(*used.Used) || again.Name != "terse" {
+		t.Errorf("GetPromptOverride after the job = %+v, %v; want it unchanged, its first used time kept", again, err)
 	}
 
 	if code := s.Stop(t); code != 0 {
