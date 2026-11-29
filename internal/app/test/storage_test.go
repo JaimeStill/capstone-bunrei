@@ -12,23 +12,11 @@ import (
 
 	docstorage "github.com/standards-lab/docproc/storage"
 	"github.com/standards-lab/go-core/graph"
-	"github.com/standards-lab/go-storage"
-	"github.com/standards-lab/go-storage/storagetest"
 
 	"github.com/JaimeStill/capstone-bunrei/internal/app"
+	"github.com/JaimeStill/capstone-bunrei/internal/app/apptest"
 	"github.com/JaimeStill/capstone-bunrei/internal/config/configtest"
 )
-
-func overFake(t *testing.T) (*app.App, *storagetest.Fake) {
-	t.Helper()
-	cfg := configtest.Config(t)
-	a := app.New(cfg, io.Discard)
-	fake := storagetest.NewFake(storagetest.Options{NoContainer: true})
-	a.Graph().Replace(a.Nodes().Storage, func(*graph.Scope) (*storage.Store, error) {
-		return storage.New(fake, cfg.Storage), nil
-	})
-	return a, fake
-}
 
 func startStorage(t *testing.T, sys *graph.System, n app.Nodes) {
 	t.Helper()
@@ -45,8 +33,9 @@ func digest(body string) string {
 }
 
 func TestStorage_StartEnsuresTheContainer(t *testing.T) {
-	a, fake := overFake(t)
-	sys := buildAsRun(t, a)
+	a := app.New(configtest.Config(t), io.Discard)
+	fake := apptest.FakeStorage(t, a)
+	sys := apptest.BuildAsRun(t, a)
 	startStorage(t, sys, a.Nodes())
 
 	if !fake.HasContainer() {
@@ -64,9 +53,10 @@ func TestStorage_StoresKeyUnderTheirPrefixes(t *testing.T) {
 		{"input", func(n app.Nodes) *graph.Node[*docstorage.Content] { return n.Input }, "input/"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a, fake := overFake(t)
+			a := app.New(configtest.Config(t), io.Discard)
+			fake := apptest.FakeStorage(t, a)
 			n := a.Nodes()
-			sys := buildAsRun(t, a)
+			sys := apptest.BuildAsRun(t, a)
 			startStorage(t, sys, n)
 			store := sys.Get(tc.node(n))
 			ctx := context.Background()
