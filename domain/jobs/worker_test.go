@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"iter"
 	"net/http"
 	"slices"
 	"strconv"
@@ -716,5 +717,263 @@ func TestWorker_UnknownJobsAreRefusedAsPermanent(t *testing.T) {
 		if err := w.Handle(t.Context(), jobs.Work{Job: id}); !event.IsPermanent(err) {
 			t.Errorf("Handle(%s) = %v, want a permanent error", id, err)
 		}
+	}
+}
+
+type followMode int
+
+const (
+	followLive followMode = iota
+	followSilent
+	followEnds
+)
+
+type fencingJournal struct {
+	*memory.Broker
+	mode   followMode
+	inject func(e event.Event)
+
+	mu      sync.Mutex
+	follows int
+	active  int
+}
+
+func (j *fencingJournal) Append(ctx context.Context, subject string, expect uint64, e event.Event) (uint64, error) {
+	if j.inject != nil {
+		j.inject(e)
+	}
+	return j.Broker.Append(ctx, subject, expect, e)
+}
+
+func (j *fencingJournal) Follow(ctx context.Context, subject string, after uint64, opts messaging.FollowOptions) iter.Seq2[messaging.Entry, error] {
+	return func(yield func(messaging.Entry, error) bool) {
+		j.mu.Lock()
+		j.follows++
+		j.active++
+		j.mu.Unlock()
+		defer func() {
+			j.mu.Lock()
+			j.active--
+			j.mu.Unlock()
+		}()
+		if !opts.HeadersOnly {
+			yield(messaging.Entry{}, errors.New("the fence follows headers only"))
+			return
+		}
+		switch j.mode {
+		case followSilent:
+			<-ctx.Done()
+		case followLive:
+			for entry, err := range j.Broker.Follow(ctx, subject, after, opts) {
+				if !yield(entry, err) {
+					return
+				}
+			}
+		}
+	}
+}
+
+func (j *fencingJournal) counts() (follows, active int) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.follows, j.active
+}
+
+func newFencingFixture(t *testing.T, mode followMode) (*workFixture, *fencingJournal) {
+	t.Helper()
+	f := newWorkFixture(t)
+	j := &fencingJournal{Broker: f.broker, mode: mode}
+	f.root = jobs.New(j, jobs.Options{})
+	return f, j
+}
+
+func (f *workFixture) handle(t *testing.T, w *jobs.Worker, id string) error {
+	t.Helper()
+	ctx := messaging.WithAttempt(t.Context(), 1)
+	result := make(chan error, 1)
+	go func() { result <- w.Handle(ctx, jobs.Work{Job: id}) }()
+	select {
+	case err := <-result:
+		return err
+	case <-time.After(failsafe):
+		t.Fatalf("Handle did not return within %s", failsafe)
+		return nil
+	}
+}
+
+func noLeak(t *testing.T, j *fencingJournal) {
+	t.Helper()
+	if follows, active := j.counts(); follows != 1 || active != 0 {
+		t.Errorf("follows = %d, %d still active after Handle returned; want one, ended", follows, active)
+	}
+}
+
+func following(es []event.Event, id string) []event.Event {
+	for i, e := range es {
+		if e.ID == id {
+			return es[i+1:]
+		}
+	}
+	return nil
+}
+
+func TestWorker_ACancelDuringTheRunEndsItCancelled(t *testing.T) {
+	f, j := newFencingFixture(t, followLive)
+	var id string
+	var stopped atomic.Bool
+	f.refuse = func(ctx context.Context, text string) aitest.Reply {
+		if text != "message 2" {
+			return nil
+		}
+		if err := jobs.New(f.broker, jobs.Options{}).Cancel(ctx, id); err != nil {
+			t.Errorf("CancelJob: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			stopped.Store(true)
+		case <-time.After(failsafe):
+		}
+		return aitest.ErrorReply{Status: http.StatusServiceUnavailable}
+	}
+	id = f.submit(t, served, messages(3), nil, true)
+
+	if err := f.handle(t, f.worker(t), id); err != nil {
+		t.Fatalf("Handle = %v, want the job acknowledged", err)
+	}
+	if !stopped.Load() {
+		t.Error("the run went on past the cancellation; want it ended")
+	}
+	got, err := f.root.Get(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != client.StateCancelled {
+		t.Errorf("GetJob state = %s, want cancelled", got.State)
+	}
+	es := f.journal(t, id)
+	requests, cancels := ofType(es, jobs.TypeCancelRequested), ofType(es, jobs.TypeCancelled)
+	if len(requests) != 1 || len(cancels) != 1 || es[len(es)-1].Type != jobs.TypeCancelled {
+		t.Fatalf("events = %v, want one cancel_requested, then cancelled last", types(es))
+	}
+	causedBy(t, cancels[0], requests[0].ID)
+	if failures := ofType(es, jobs.TypeAttemptFailed); len(failures) != 0 {
+		t.Errorf("events = %v, want no attempt.failed", types(es))
+	}
+	noLeak(t, j)
+}
+
+func TestWorker_ANewerStartedEndsTheRunAppendingNothing(t *testing.T) {
+	f, j := newFencingFixture(t, followLive)
+	var id string
+	var stopped atomic.Bool
+	newer := make(chan string, 1)
+	f.refuse = func(ctx context.Context, text string) aitest.Reply {
+		if text != "message 2" {
+			return nil
+		}
+		a, err := jobs.New(f.broker, jobs.Options{}).Append(ctx, id, func(jobs.Job) (event.Event, error) { return started(t, 2), nil })
+		if err != nil {
+			t.Errorf("Append started: %v", err)
+		}
+		newer <- a.Event.ID
+		select {
+		case <-ctx.Done():
+			stopped.Store(true)
+		case <-time.After(failsafe):
+		}
+		return aitest.ErrorReply{Status: http.StatusServiceUnavailable}
+	}
+	id = f.submit(t, served, messages(3), nil, true)
+
+	if err := f.handle(t, f.worker(t), id); err != nil {
+		t.Fatalf("Handle = %v, want the job acknowledged", err)
+	}
+	if !stopped.Load() {
+		t.Error("the run went on past the newer started; want it ended")
+	}
+	es := f.journal(t, id)
+	if rest := following(es, <-newer); len(rest) != 0 {
+		t.Errorf("events after the newer started = %v, want none", types(rest))
+	}
+	noLeak(t, j)
+}
+
+func TestWorker_ARefusedAppendReDecidesFromTheStoredJob(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		at       string
+		cancel   bool
+		appended string
+	}{
+		{"cancel at a checkpoint", jobs.TypeCheckpoint, true, jobs.TypeCancelled},
+		{"cancel at completed", jobs.TypeCompleted, true, jobs.TypeCancelled},
+		{"newer started at a checkpoint", jobs.TypeCheckpoint, false, ""},
+		{"newer started at completed", jobs.TypeCompleted, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, j := newFencingFixture(t, followSilent)
+			id := f.submit(t, served, messages(3), nil, true)
+			other := jobs.New(f.broker, jobs.Options{})
+			var landed event.Event
+			var once sync.Once
+			j.inject = func(e event.Event) {
+				if e.Type != tc.at {
+					return
+				}
+				once.Do(func() {
+					if tc.cancel {
+						if err := other.Cancel(context.Background(), id); err != nil {
+							t.Errorf("CancelJob: %v", err)
+						}
+						landed = ofType(f.journal(t, id), jobs.TypeCancelRequested)[0]
+						return
+					}
+					a, err := other.Append(context.Background(), id, func(jobs.Job) (event.Event, error) { return started(t, 2), nil })
+					if err != nil {
+						t.Errorf("Append started: %v", err)
+					}
+					landed = a.Event
+				})
+			}
+
+			if err := f.handle(t, f.worker(t), id); err != nil {
+				t.Fatalf("Handle = %v, want the job acknowledged", err)
+			}
+			rest := following(f.journal(t, id), landed.ID)
+			if tc.appended == "" {
+				if len(rest) != 0 {
+					t.Errorf("events after the newer started = %v, want none", types(rest))
+				}
+			} else {
+				if len(rest) != 1 || rest[0].Type != tc.appended {
+					t.Fatalf("events after the cancel_requested = %v, want %s alone", types(rest), tc.appended)
+				}
+				causedBy(t, rest[0], landed.ID)
+			}
+			noLeak(t, j)
+		})
+	}
+}
+
+func TestWorker_AFollowThatEndsOnItsOwnLeavesTheRunGoing(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode followMode
+	}{
+		{"ended", followEnds},
+		{"silent", followSilent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, j := newFencingFixture(t, tc.mode)
+			id := f.submit(t, served, messages(3), nil, true)
+
+			if err := f.handle(t, f.worker(t), id); err != nil {
+				t.Fatalf("Handle = %v, want the job acknowledged", err)
+			}
+			if es := f.journal(t, id); es[len(es)-1].Type != jobs.TypeCompleted {
+				t.Errorf("events = %v, want completed last", types(es))
+			}
+			noLeak(t, j)
+		})
 	}
 }

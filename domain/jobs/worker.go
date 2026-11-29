@@ -18,7 +18,13 @@ import (
 	"github.com/JaimeStill/capstone-bunrei/client"
 )
 
-var errNoDone = errors.New("the run ended without its Done")
+var (
+	errNoDone     = errors.New("the run ended without its Done")
+	errFenced     = errors.New("the attempt is fenced")
+	errCancelled  = fmt.Errorf("the job's cancellation is requested: %w", errFenced)
+	errSuperseded = fmt.Errorf("a newer attempt started the job: %w", errFenced)
+	errUnfenced   = errors.New("the attempt is not fenced")
+)
 
 // Runners is the lookup of a replica's docinfer job runners, one per processing profile it
 // serves.
@@ -86,6 +92,7 @@ type attempt struct {
 	number  int
 	index   int
 	started string
+	seq     uint64
 	runner  *job.Runner
 	final   bool
 }
@@ -114,7 +121,16 @@ type attempt struct {
 // caused by the started, whose Manifest is the job's Results with the attempt's entry carrying
 // the Done, and acknowledges the job.
 //
-// An attempt that ends without completing returns its error. An error docinfer.Permanent
+// While the run lasts, the attempt follows the job's subject, headers only, from its started, and
+// is fenced by what lands there: a cancel_requested ends the run, appends cancelled, caused by the
+// cancel_requested, and acknowledges the job; a newer started, another attempt's, ends the run,
+// appends nothing, and acknowledges the job. Each append the attempt makes, a checkpoint,
+// completed, or attempt.failed, decides from the job as stored, and so again when another write
+// landed first: a job whose cancellation is requested gets cancelled in its place, and a job a
+// newer attempt started gets nothing, each fenced the same way. A follow that ends on its own
+// ends neither the run nor the attempt, which then learns of a lost stream at its next append.
+//
+// An attempt that ends without completing, unfenced, returns its error. An error docinfer.Permanent
 // recognizes, or ErrInputMissing, returns as permanent, and an append that finds the job ended
 // acknowledges it. Any other error, a full disk under the dispatcher's working directory and the
 // delivery's context ending included, appends attempt.failed with the attempt and the error,
@@ -135,8 +151,35 @@ func (w *Worker) Handle(ctx context.Context, work Work) error {
 	}
 	runCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	followCtx, unfollow := context.WithCancel(runCtx)
+	followed := make(chan struct{})
+	go func() {
+		defer close(followed)
+		w.follow(followCtx, a, stop)
+	}()
 	done, err := w.run(runCtx, a)
+	unfollow()
+	<-followed
+	if errors.Is(context.Cause(runCtx), errFenced) {
+		err = errors.Join(err, context.Cause(runCtx))
+	}
 	return w.end(ctx, a, done, err)
+}
+
+func (w *Worker) follow(ctx context.Context, a attempt, stop context.CancelCauseFunc) {
+	for entry, err := range w.root.follow(ctx, a.job.ID, a.seq) {
+		if err != nil {
+			return
+		}
+		switch entry.Event.Type {
+		case TypeCancelRequested:
+			stop(errCancelled)
+			return
+		case TypeStarted:
+			stop(errSuperseded)
+			return
+		}
+	}
 }
 
 func (w *Worker) start(ctx context.Context, id string) (attempt, bool, error) {
@@ -166,7 +209,7 @@ func (w *Worker) start(ctx context.Context, id string) (attempt, bool, error) {
 	if appended.Event.Type != TypeStarted {
 		return attempt{}, false, nil
 	}
-	a.job, a.started, a.index = appended.Job, appended.Event.ID, len(appended.Job.Attempts)-1
+	a.job, a.started, a.seq, a.index = appended.Job, appended.Event.ID, appended.Sequence, len(appended.Job.Attempts)-1
 	return a, true, nil
 }
 
@@ -206,6 +249,8 @@ func (w *Worker) end(ctx context.Context, a attempt, done *job.Done, err error) 
 	switch {
 	case errors.Is(err, ErrEnded):
 		return nil
+	case errors.Is(err, errFenced):
+		return w.fence(ctx, a)
 	case docinfer.Permanent(err), errors.Is(err, ErrInputMissing):
 		return event.Permanent(err)
 	case a.final:
@@ -214,24 +259,55 @@ func (w *Worker) end(ctx context.Context, a attempt, done *job.Done, err error) 
 	failCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), w.bound)
 	defer cancel()
 	ferr := w.append(failCtx, a, TypeAttemptFailed, client.AttemptFailed{Attempt: a.number, Error: err.Error()})
-	if ferr != nil && !errors.Is(ferr, ErrEnded) {
+	switch {
+	case errors.Is(ferr, errFenced):
+		return w.fence(failCtx, a)
+	case ferr != nil && !errors.Is(ferr, ErrEnded):
 		return errors.Join(err, ferr)
 	}
 	return err
 }
 
+func (w *Worker) fence(ctx context.Context, a attempt) error {
+	_, err := w.root.Append(ctx, a.job.ID, a.guard(func(Job) (event.Event, error) {
+		return event.Event{}, fmt.Errorf("job %s: %w", a.job.ID, errUnfenced)
+	}))
+	if err == nil || errors.Is(err, errSuperseded) || errors.Is(err, ErrEnded) {
+		return nil
+	}
+	return err
+}
+
 func (w *Worker) complete(ctx context.Context, a attempt, done *job.Done) error {
-	_, err := w.root.Append(ctx, a.job.ID, func(j Job) (event.Event, error) {
+	return w.guarded(ctx, a, func(j Job) (event.Event, error) {
 		m := j.Results()
 		m.Attempts[a.index].Done = done
 		return a.event(TypeCompleted, m)
 	})
-	return err
 }
 
 func (w *Worker) append(ctx context.Context, a attempt, typ string, v any) error {
-	_, err := w.root.Append(ctx, a.job.ID, func(Job) (event.Event, error) { return a.event(typ, v) })
+	return w.guarded(ctx, a, func(Job) (event.Event, error) { return a.event(typ, v) })
+}
+
+func (w *Worker) guarded(ctx context.Context, a attempt, decide Decide) error {
+	appended, err := w.root.Append(ctx, a.job.ID, a.guard(decide))
+	if err == nil && appended.Event.Type == TypeCancelled {
+		return fmt.Errorf("job %s: %w", a.job.ID, errCancelled)
+	}
 	return err
+}
+
+func (a attempt) guard(decide Decide) Decide {
+	return func(j Job) (event.Event, error) {
+		switch {
+		case len(j.Attempts)-1 != a.index:
+			return event.Event{}, fmt.Errorf("job %s: %w", a.job.ID, errSuperseded)
+		case j.CancelRequested:
+			return event.Event{Type: TypeCancelled, Extensions: map[string]string{ExtCausation: j.cancelRequest}}, nil
+		}
+		return decide(j)
+	}
 }
 
 func (a attempt) event(typ string, v any) (event.Event, error) {
