@@ -139,7 +139,12 @@ func (n *Nodes) newPipelines(s *graph.Scope) (*pipelines.Set, error) {
 		if err != nil {
 			return nil, fmt.Errorf("profile %q: %w", p.VersionedName(), err)
 		}
-		profiles = append(profiles, pipelines.Profile{Name: p.VersionedName(), Settings: p.Decoded, Clients: clients})
+		profiles = append(profiles, pipelines.Profile{
+			Name:          p.VersionedName(),
+			Settings:      p.Decoded,
+			Specification: pipelines.Specification(p.Specification),
+			Clients:       clients,
+		})
 	}
 	return pipelines.New(pipelines.Config{
 		Profiles:  profiles,

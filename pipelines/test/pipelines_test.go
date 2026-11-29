@@ -2,9 +2,11 @@ package pipelines_test
 
 import (
 	"context"
+	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
 	"net/http"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -15,6 +17,7 @@ import (
 	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-ai/format/completions"
 
+	"github.com/JaimeStill/capstone-bunrei/internal/config"
 	"github.com/JaimeStill/capstone-bunrei/pipelines"
 )
 
@@ -60,6 +63,11 @@ func newProfile(t *testing.T, name string, e *aitest.Endpoint) pipelines.Profile
 	if err != nil {
 		t.Fatalf("Decode: %v", err)
 	}
+	return pipelines.Profile{Name: name, Settings: s, Clients: clients(t, e)}
+}
+
+func clients(t *testing.T, e *aitest.Endpoint) profile.Clients {
+	t.Helper()
 	client := func(opts ai.Options) *ai.Client {
 		c, err := ai.New(e.URL(), http.DefaultClient, completions.New(completions.Options{}), opts)
 		if err != nil {
@@ -71,13 +79,13 @@ func newProfile(t *testing.T, name string, e *aitest.Endpoint) pipelines.Profile
 		ai.InputDocument: {Prefix: "passage: "},
 		ai.InputQuery:    {Prefix: "query: "},
 	}}}
-	return pipelines.Profile{Name: name, Settings: s, Clients: profile.Clients{
+	return profile.Clients{
 		Vision:        client(ai.Options{}),
 		Transcription: client(ai.Options{TranscriptionMode: ai.TranscribeChat}),
 		Extraction:    client(ai.Options{}),
 		Embeddings:    client(e5),
 		Tokenizer:     client(e5),
-	}}
+	}
 }
 
 func newSet(t *testing.T, profiles ...pipelines.Profile) *pipelines.Set {
@@ -207,6 +215,12 @@ func TestNew_PanicsOnAWiringDefect(t *testing.T) {
 		{"nil cache", pipelines.Config{Bounds: bounds}, "nil OpenCache"},
 		{"a name twice", pipelines.Config{Bounds: bounds, OpenCache: open,
 			Profiles: []pipelines.Profile{{Name: "standard@v1"}, {Name: "standard@v1"}}}, `"standard@v1" twice`},
+		{"a vision specification without vision", pipelines.Config{Bounds: bounds, OpenCache: open,
+			Profiles: []pipelines.Profile{{Name: "standard@v1", Specification: pipelines.Specification{Vision: "Use Markdown."}}}},
+			`"standard@v1": a vision specification without vision`},
+		{"a transcription specification without transcription", pipelines.Config{Bounds: bounds, OpenCache: open,
+			Profiles: []pipelines.Profile{{Name: "standard@v1", Specification: pipelines.Specification{Transcription: "Spell names."}}}},
+			`"standard@v1": a transcription specification without transcription`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			defer func() {
@@ -216,5 +230,128 @@ func TestNew_PanicsOnAWiringDefect(t *testing.T) {
 			}()
 			pipelines.New(tc.cfg)
 		})
+	}
+}
+
+func TestPrompt_Compose(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		prompt pipelines.Prompt
+		want   string
+	}{
+		{"both parts", pipelines.Prompt{Instructions: "Transcribe.", Specification: "Use Markdown."}, "Transcribe.\n\nUse Markdown."},
+		{"instructions alone", pipelines.Prompt{Instructions: "Transcribe."}, "Transcribe."},
+		{"specification alone", pipelines.Prompt{Specification: "Use Markdown."}, "Use Markdown."},
+		{"neither", pipelines.Prompt{}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.prompt.Compose(); got != tc.want {
+				t.Errorf("Compose = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func prompts(t *testing.T, pr docinfer.Profile) (vision, transcription string) {
+	t.Helper()
+	var v, tr struct {
+		Prompt string `json:"prompt"`
+	}
+	if err := json.Unmarshal([]byte(pr.Vision.Settings), &v); err != nil {
+		t.Fatalf("vision settings %q: %v", pr.Vision.Settings, err)
+	}
+	if err := json.Unmarshal([]byte(pr.Transcription.Settings), &tr); err != nil {
+		t.Fatalf("transcription settings %q: %v", pr.Transcription.Settings, err)
+	}
+	return v.Prompt, tr.Prompt
+}
+
+func TestStart_HandsDocinferTheComposedPrompts(t *testing.T) {
+	e := torii(t, listing(everyAlias...))
+	p := newProfile(t, "standard@v1", e)
+	p.Specification = pipelines.Specification{Vision: "Use Markdown.", Transcription: "Spell names as written."}
+	set := newSet(t, p)
+
+	if err := set.Start(t.Context()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	pr, _ := set.Profile("standard@v1")
+	vision, transcription := prompts(t, pr)
+	if vision != "Describe the image.\n\nUse Markdown." {
+		t.Errorf("vision prompt = %q, want the instructions, a blank line, and the specification", vision)
+	}
+	if transcription != "Spell names as written." {
+		t.Errorf("transcription prompt = %q, want the specification alone under no instructions", transcription)
+	}
+
+	defaults, ok := set.Prompts("standard@v1")
+	if !ok || defaults.Vision == nil || defaults.Transcription == nil {
+		t.Fatalf("Prompts(standard@v1) = %+v, %t; want both stages", defaults, ok)
+	}
+	if *defaults.Vision != (pipelines.Prompt{Instructions: "Describe the image.", Specification: "Use Markdown."}) {
+		t.Errorf("Prompts vision = %+v, want the settings' prompt and the specification", *defaults.Vision)
+	}
+	if *defaults.Transcription != (pipelines.Prompt{Specification: "Spell names as written."}) {
+		t.Errorf("Prompts transcription = %+v, want no instructions and the specification", *defaults.Transcription)
+	}
+	if p.Settings.Vision.Prompt != "Describe the image." {
+		t.Errorf("the configured settings' vision prompt = %q, want it left as configured", p.Settings.Vision.Prompt)
+	}
+	if _, ok := set.Prompts("standard@v3"); ok {
+		t.Error("Prompts(standard@v3) holds some, want none for a profile not configured")
+	}
+}
+
+func TestPrompts_NilForAStageTheProfileDoesntRun(t *testing.T) {
+	e := torii(t, listing(everyAlias...))
+	p := newProfile(t, "standard@v1", e)
+	p.Settings.Transcription = nil
+	set := newSet(t, p)
+
+	defaults, ok := set.Prompts("standard@v1")
+	if !ok || defaults.Vision == nil || defaults.Transcription != nil {
+		t.Errorf("Prompts(standard@v1) = %+v, %t; want vision's alone", defaults, ok)
+	}
+}
+
+func TestStart_SendsTheBaseFilesPromptsUnchanged(t *testing.T) {
+	data, err := os.ReadFile("../../config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Profiles config.ProfilesConfig `json:"profiles"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Profiles.Finalize(""); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+	e := torii(t, listing(everyAlias...))
+	var profiles []pipelines.Profile
+	for _, p := range file.Profiles {
+		profiles = append(profiles, pipelines.Profile{
+			Name:          p.VersionedName(),
+			Settings:      p.Decoded,
+			Specification: pipelines.Specification(p.Specification),
+			Clients:       clients(t, e),
+		})
+	}
+	set := newSet(t, profiles...)
+
+	if err := set.Start(t.Context()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	pr, ok := set.Profile("standard@v1")
+	if !ok {
+		t.Fatal("Profile(standard@v1) holds none")
+	}
+	vision, transcription := prompts(t, pr)
+	if want := "Transcribe the text in this picture. If it has no text, describe it in one sentence."; vision != want {
+		t.Errorf("vision prompt = %q, want today's %q byte for byte", vision, want)
+	}
+	if transcription != "" {
+		t.Errorf("transcription prompt = %q, want none", transcription)
 	}
 }

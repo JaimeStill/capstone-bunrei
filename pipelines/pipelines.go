@@ -9,12 +9,74 @@ import (
 	"github.com/standards-lab/docinfer/profile"
 )
 
-// Profile is one profile a [Set] builds a pipeline of: its versioned name, its settings, and the
-// go-ai clients its host built for them.
+// Profile is one profile a [Set] builds a pipeline of: its versioned name, its settings, whose
+// vision and transcription prompts are each stage's default instructions, each stage's
+// specification, and the go-ai clients its host built for them.
 type Profile struct {
-	Name     string
-	Settings profile.Settings
-	Clients  profile.Clients
+	Name          string
+	Settings      profile.Settings
+	Specification Specification
+	Clients       profile.Clients
+}
+
+// Specification is a profile's specification for each stage that sends a prompt; empty for a
+// stage leaves it out.
+type Specification struct {
+	Vision        string
+	Transcription string
+}
+
+// Prompt is a stage's prompt in its two parts: the instructions, then the specification.
+type Prompt struct {
+	Instructions  string
+	Specification string
+}
+
+// Compose returns the text docinfer sends as the stage's prompt: the instructions, a blank line,
+// and the specification. An empty part is left out with its blank line, and both empty compose
+// the empty text, which sends no prompt.
+func (p Prompt) Compose() string {
+	switch {
+	case p.Instructions == "":
+		return p.Specification
+	case p.Specification == "":
+		return p.Instructions
+	}
+	return p.Instructions + "\n\n" + p.Specification
+}
+
+// Prompts is a profile's default prompt for each stage that sends one: its settings' prompt as
+// the instructions and its configured specification. A stage the profile doesn't run is nil.
+type Prompts struct {
+	Vision        *Prompt
+	Transcription *Prompt
+}
+
+func (p Profile) prompts() Prompts {
+	var prompts Prompts
+	if v := p.Settings.Vision; v != nil {
+		prompts.Vision = &Prompt{Instructions: v.Prompt, Specification: p.Specification.Vision}
+	}
+	if t := p.Settings.Transcription; t != nil {
+		prompts.Transcription = &Prompt{Instructions: t.Prompt, Specification: p.Specification.Transcription}
+	}
+	return prompts
+}
+
+func (p Profile) composed() profile.Settings {
+	s := p.Settings
+	prompts := p.prompts()
+	if s.Vision != nil {
+		v := *s.Vision
+		v.Prompt = prompts.Vision.Compose()
+		s.Vision = &v
+	}
+	if s.Transcription != nil {
+		t := *s.Transcription
+		t.Prompt = prompts.Transcription.Compose()
+		s.Transcription = &t
+	}
+	return s
 }
 
 // Config is what [New] builds a [Set] from.
@@ -32,11 +94,13 @@ type Config struct {
 // the Set holds none. Once started, it is safe for concurrent use.
 type Set struct {
 	cfg       Config
+	profiles  map[string]Profile
 	pipelines map[string]*docinfer.Pipeline
 }
 
-// New returns the Set of cfg's profiles, unstarted. A nil Bounds or OpenCache, and two profiles
-// of one name, are wiring defects and panic.
+// New returns the Set of cfg's profiles, unstarted. A nil Bounds or OpenCache, two profiles of one
+// name, and a specification for a stage a profile's settings don't run are wiring defects and
+// panic.
 func New(cfg Config) *Set {
 	if cfg.Bounds == nil {
 		panic("pipelines: New: nil Bounds")
@@ -44,19 +108,28 @@ func New(cfg Config) *Set {
 	if cfg.OpenCache == nil {
 		panic("pipelines: New: nil OpenCache")
 	}
-	seen := map[string]bool{}
+	profiles := make(map[string]Profile, len(cfg.Profiles))
 	for _, p := range cfg.Profiles {
-		if seen[p.Name] {
+		if _, ok := profiles[p.Name]; ok {
 			panic(fmt.Sprintf("pipelines: New: profile %q twice", p.Name))
 		}
-		seen[p.Name] = true
+		pr := p.prompts()
+		if pr.Vision == nil && p.Specification.Vision != "" {
+			panic(fmt.Sprintf("pipelines: New: profile %q: a vision specification without vision", p.Name))
+		}
+		if pr.Transcription == nil && p.Specification.Transcription != "" {
+			panic(fmt.Sprintf("pipelines: New: profile %q: a transcription specification without transcription", p.Name))
+		}
+		profiles[p.Name] = p
 	}
-	return &Set{cfg: cfg}
+	return &Set{cfg: cfg, profiles: profiles}
 }
 
-// Start opens the cache, resolves each profile's served models through its clients with
-// docinfer's profile.Resolve, and builds each profile's pipeline with profile.New over the shared
-// Bounds and cache. It returns the joined error of every profile it couldn't resolve or build,
+// Start opens the cache; composes each profile's vision and transcription prompts with
+// [Prompt.Compose], its settings' prompt the instructions beside its specification; resolves each
+// profile's served models through its clients with docinfer's profile.Resolve over the composed
+// settings; and builds each profile's pipeline with profile.New over them and the shared Bounds
+// and cache. It returns the joined error of every profile it couldn't resolve or build,
 // each naming the profile and, from docinfer, the capability, and holds no pipeline then: a
 // replica serves every profile or none. A capability whose endpoint gave no model listing names
 // the listing's error too, such as a gateway's refusal of a missing key.
@@ -83,7 +156,8 @@ func (s *Set) Start(ctx context.Context) error {
 }
 
 func build(ctx context.Context, p Profile, bounds *docinfer.Bounds, cache docinfer.Cache) (*docinfer.Pipeline, error) {
-	models, err := profile.Resolve(ctx, p.Settings, p.Clients)
+	settings := p.composed()
+	models, err := profile.Resolve(ctx, settings, p.Clients)
 	if err != nil {
 		errs := []error{named(p.Name, err)}
 		for _, m := range models {
@@ -94,7 +168,7 @@ func build(ctx context.Context, p Profile, bounds *docinfer.Bounds, cache docinf
 		return nil, errors.Join(errs...)
 	}
 	pipeline, err := profile.New(profile.Config{
-		Settings: p.Settings,
+		Settings: settings,
 		Clients:  p.Clients,
 		Models:   models,
 		Bounds:   bounds,
@@ -132,6 +206,17 @@ func (s *Set) Profile(name string) (docinfer.Profile, bool) {
 		return docinfer.Profile{}, false
 	}
 	return p.Profile(), true
+}
+
+// Prompts returns the default prompts of the profile name names, its settings' prompts as the
+// instructions and its configured specification, and whether the Set's configuration names it.
+// They don't depend on Start.
+func (s *Set) Prompts(name string) (Prompts, bool) {
+	p, ok := s.profiles[name]
+	if !ok {
+		return Prompts{}, false
+	}
+	return p.prompts(), true
 }
 
 // Names returns the versioned name of each profile the Set holds a pipeline of, in its

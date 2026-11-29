@@ -232,6 +232,74 @@ func TestProfiles_FinalizeRejectsABadProfile(t *testing.T) {
 	}
 }
 
+func TestProfiles_EnvReadsTheSpecification(t *testing.T) {
+	t.Setenv("BUNREI_PROFILES", `[{"name":"fast","version":3,"input_types":{},"settings":`+configtest.ProfileSettings+
+		`,"specification":{"vision":"Use Markdown.","transcription":"Spell names as written."}}]`)
+
+	cfg := withProfile()
+	if err := cfg.Finalize("bunrei"); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+	want := config.SpecificationConfig{Vision: "Use Markdown.", Transcription: "Spell names as written."}
+	if got := cfg.Profiles[0].Specification; got != want {
+		t.Errorf("Specification = %+v, want %+v", got, want)
+	}
+	if got := cfg.Profiles[0].Decoded.Vision.Prompt; got != "Describe the image." {
+		t.Errorf("Decoded.Vision.Prompt = %q, want the settings' prompt, the default instructions, alone", got)
+	}
+
+	t.Setenv("BUNREI_PROFILES", `[{"name":"fast","version":3,"input_types":{},"settings":`+configtest.ProfileSettings+
+		`,"specification":{"extraction":"Be brief."}}]`)
+	if err := withProfile().Finalize("bunrei"); err == nil || !strings.Contains(err.Error(), "extraction") {
+		t.Errorf("Finalize = %v, want BUNREI_PROFILES refused for a stage the specification doesn't name", err)
+	}
+}
+
+func without(t *testing.T, stage string) json.RawMessage {
+	t.Helper()
+	var settings map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(configtest.ProfileSettings), &settings); err != nil {
+		t.Fatal(err)
+	}
+	delete(settings, stage)
+	data, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func TestProfiles_FinalizeRejectsASpecificationForAStageNotRun(t *testing.T) {
+	for _, tc := range []struct {
+		stage string
+		spec  config.SpecificationConfig
+	}{
+		{"vision", config.SpecificationConfig{Vision: "Use Markdown."}},
+		{"transcription", config.SpecificationConfig{Transcription: "Spell names as written."}},
+	} {
+		t.Run(tc.stage, func(t *testing.T) {
+			cfg := withProfile()
+			p := &cfg.Profiles[0]
+			p.Settings = without(t, tc.stage)
+			p.Specification = tc.spec
+			err := cfg.Finalize("")
+			want := "profiles: standard@v1: specification: " + tc.stage + ": the profile's settings run no " + tc.stage
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("Finalize = %v, want %s", err, want)
+			}
+		})
+	}
+}
+
+func TestProfiles_FinalizeAcceptsAnEmptySpecificationForAStageNotRun(t *testing.T) {
+	cfg := withProfile()
+	cfg.Profiles[0].Settings = without(t, "transcription")
+	cfg.Profiles[0].Specification = config.SpecificationConfig{Vision: "Use Markdown."}
+	if err := cfg.Finalize(""); err != nil {
+		t.Errorf("Finalize: %v, want a vision specification accepted beside no transcription", err)
+	}
+}
+
 func TestProfiles_FinalizeRejectsAVersionedNameTwice(t *testing.T) {
 	cfg := withProfile()
 	cfg.Profiles = append(cfg.Profiles, configtest.Profile("standard", 2), configtest.Profile("standard", 1))
