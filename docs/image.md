@@ -1,9 +1,9 @@
 # The service image
 
 The root [`Dockerfile`](../Dockerfile) builds Bunrei's service image: the server, the base
-`config.json`, and every tool docproc's routes run, on Debian's slim image. Bunrei runs each
-tool through docproc's exec runner inside the container, soffice included, so the image needs no
-docker socket and starts no container of its own.
+`config.json`, and every tool docproc's routes run, on Debian 13's (trixie's) slim image. Bunrei
+runs each tool through docproc's exec runner inside the container, soffice included, so the image
+needs no docker socket and starts no container of its own.
 
 ## Building and testing it
 
@@ -26,12 +26,15 @@ listener never reached. CI runs it on push to main and on demand, as it runs the
 
 | Tools | Where they come from |
 |---|---|
-| ghostscript, ImageMagick and its HEIF plugins, poppler-utils, qpdf, util-linux (`prlimit`) | Debian's packages |
+| ghostscript, ImageMagick and its HEIF plugins, poppler-utils, qpdf, util-linux (`prlimit`) | trixie's packages |
 | rsvg-convert | Debian's `librsvg2-bin` |
 | soffice (LibreOffice's Writer, Calc, Impress, and Draw, without a GUI) | trixie-backports |
 | ffmpeg, ffprobe | the static binaries of the `mwader/static-ffmpeg` image |
 | 7zz | 7-Zip's release tarball, which publishes no checksum |
 | docproc-ooxml, docproc-mail, docproc-onenote | docproc's `tools/<format>/v*` releases, each archive verified against the release's `SHA256SUMS` |
+
+An apt pin takes only LibreOffice and liborcus from trixie-backports; every other package comes
+from trixie.
 
 The Dockerfile holds every pin: the base and build images, the ffmpeg image, and the 7-Zip and
 docproc tool versions. `mise run currency` reports each pin behind its latest, and
@@ -65,8 +68,8 @@ scratch a killed replica left.
 
 ### Routes
 
-The image holds every tool, so its replica wires every route. Startup refuses each route not
-wired unless `jobs.exclude` names it, naming each route and its reason, as
+The image holds every tool, so its replica wires every route. Startup refuses to run while a route
+that `jobs.exclude` doesn't name is unwired, naming each such route and its reason, as
 [Jobs](configuration.md#jobs) describes.
 
 ### Sizing a replica's memory

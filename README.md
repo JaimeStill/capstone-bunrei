@@ -77,9 +77,8 @@ The suite asserts the baseline (boot, both probes, the drain, and, through `inte
 `BUNREI_*` value failing the configuration load) and, beside it, each built capability: the schema's
 tables, the content and input stores' round-trips, the provisioned streams, the job root over NATS,
 and a sweep pass deleting an aged object. The suite runs on Bunrei's compose stack (NATS,
-PostgreSQL, and SeaweedFS): `mise run integration` boots it as an isolated compose project on its
-own ports, runs the suite, and tears it down with its volumes on exit, so a developer's stack and
-data are never touched. [Compose](compose/README.md) describes the stack.
+PostgreSQL, and SeaweedFS), which `mise run integration` boots as an isolated compose project and
+tears down with its volumes on exit; [The test stack](compose/README.md) describes it.
 
 ## Configuration
 
@@ -89,7 +88,8 @@ Configuration layers in a fixed precedence, later sources winning:
 2. `config.<BUNREI_ENV>.json` — the environment overlay; `mise.toml` sets `BUNREI_ENV=local`, which
    activates the committed `config.local.json`: the loopback host, debug logging, the addresses of
    the capstone's development stack (NATS on 4226, `postgres-bunrei` on 5439, and the SeaweedFS
-   S3 gateway on 8335), and `tmp/work` as the `jobs` block's `work_dir`.
+   S3 gateway on 8335), `tmp/work` as the `jobs` block's `work_dir`, and the `office` and
+   `onenote` routes excluded, whose tools mise doesn't install.
 3. `secrets.json`, `secrets.<BUNREI_ENV>.json` — gitignored secret layers, holding the database
    password and the storage key; `secrets.example.json` shows their shape.
 4. `BUNREI_*` environment variables — the final override, each named for its block and key:

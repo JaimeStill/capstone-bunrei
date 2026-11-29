@@ -1,14 +1,14 @@
-# The integration stack
+# The test stack
 
-`compose.yml` at the repository root and the files in this directory define Bunrei's integration
-stack. `compose.yml` names the project (`capstone-bunrei`) and includes one file per service,
-which owns that service's port and volume.
+`compose.yml` at the repository root and the files in this directory define the stack Bunrei's
+integration and image tiers run against. `compose.yml` names the project (`capstone-bunrei`) and
+includes one file per service, which owns that service's port and volume.
 
-The stack serves the integration and image tiers only. Bunrei runs locally against the capstone's own stack
+The stack serves those two tiers only. Bunrei runs locally against the capstone's own stack
 (capstone-data-intelligence's `context/stack.md`), and this stack duplicates that stack's image
-pins and settings so the integration tier runs against the same servers. It gives Bunrei a server
-to reach and nothing more: it creates no JetStream stream, database schema, or S3 bucket, since
-Bunrei creates each of its own.
+pins and settings so the tiers run against the same servers. It gives Bunrei a server to reach and
+nothing more: it creates no JetStream stream, database schema, or S3 bucket, since Bunrei creates
+each of its own.
 
 Every service builds from its own `compose/<service>/Dockerfile`, whose `FROM` line is the
 service's one image pin. No `image:` line names an image, and `mise run currency` reads the `FROM`
@@ -47,16 +47,16 @@ integration ports, so the three stacks run side by side.
 The credentials are published development values, committed in the clear as
 `architecture/principles/development-secrets.md`, "What is not a secret", allows.
 
-## `mise run integration`
+## Running the stack
 
-The task runs the stack as its own compose project, `capstone-bunrei-integration`, so its
-containers and volumes never touch a stack started by hand from this directory. It builds the
-stack and waits for every health check (`docker compose up -d --wait --build`), runs the
+`mise run integration` runs the stack as its own compose project, `capstone-bunrei-integration`,
+so its containers and volumes never touch a stack started by hand from this directory. It builds
+the stack and waits for every health check (`docker compose up -d --wait --build`), runs the
 integration suite, and on exit, pass or fail, tears the stack down with its volumes
 (`docker compose down -v`), so every run starts empty. When the suite or the stack fails, it
 prints the stack's logs first. The port variables above, set in the task, carry the stack's
 addresses to the suite. CI's integration job runs the same task.
 
-`mise run image` runs the same stack the same way, as its own project, `capstone-bunrei-image`, on
-ports 4228, 5444, and 8339, and points the image's container at it; it also removes the tier's
-containers and volumes on exit.
+`mise run image` runs the stack the same way as its own project, `capstone-bunrei-image`, on ports
+4228, 5444, and 8339, and points the image's container at it. On exit it also removes the
+containers and volumes the image tier created.
