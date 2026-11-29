@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.bunrei
 
-- **State:** building
-- **Task:** jobs
-- **Branch:** jobs
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -18,125 +18,11 @@
 10. [x] profiles
 11. [x] messaging-follow
 12. [x] docproc-settings
-13. [ ] jobs
+13. [x] jobs
 14. [ ] prompts
 15. [ ] event-stream
 16. [ ] tool-packaging
 17. [ ] foundation-notes
-
-## Task brief · jobs
-
-**Problem**
-
-Bunrei accepts jobs and enqueues them on BUNREI_WORK, but nothing runs them: every job stays
-`queued` until its 30 days pass. This task adds the worker side: docproc's dispatch and the
-profile's docinfer pipeline through `job.Runner` under a `docproc` settings block; checkpoints,
-cache replay, and fencing, so a redelivered or cancelled job recovers or stops cleanly; and a
-dead-letter worker that ends each job past its deliveries. Requires docproc v0.11.0 and
-go-messaging v0.7.0.
-
-**Behaviors**
-
-1. **Configuration.**
-   - `docproc` block: merged key by key across the config layers, then decoded by docproc's
-     `settings.Decode`; each key overridable by `BUNREI_DOCPROC_<KEY>`, read as JSON or else as a
-     JSON string; a refused value names the file key or variable it came from. The four optional
-     keys may be omitted; `config.json` starts from cmd/docproc's values; a set 0 for
-     `concurrency`, `pdf_dpi`, or `output_writes` is refused.
-   - `jobs` block: `workers` (default max(1, GOMAXPROCS/2)); `checkpoint_every` 100; `work_dir`
-     required, no default; `exclude` route names, empty by default; `index_lease` 2m,
-     `index_flush` 256; work worker max deliver 5, ack wait 30s, backoff 30s, 2m, 10m;
-     dead-letter worker max deliver 10, ack wait 30s, backoff 10s, 1m.
-   - `messaging` block with `source` `bunrei`.
-   - Every key has an environment override. The configuration page describes each block and the
-     sizing rule: the volume under `work_dir` needs at least `workers` × `max_bytes` plus the
-     tools' scratch space, provisioned by the consumer without a quota like /tmp's.
-2. **Startup.** Refuses an unset `work_dir`, a `work_dir` that doesn't exist, and an unknown route
-   in `exclude`. Empties `work_dir`'s contents, never the directory, before the dispatcher is
-   built. Builds docproc's stages from the assembled settings with `exclude` and an empty tool
-   `Env`; logs docproc's stage table and requires no route (a route without tools is
-   `no_processor`). Builds one dispatcher over docproc's PostgreSQL index and the content store,
-   then one `job.Runner` per profile.
-3. **Running a delivery.** The work worker's handler loads the job:
-   - an ended job is acknowledged, nothing appended;
-   - a job with `cancel_requested` gets `cancelled`, caused by that event, without starting;
-   - a job whose profile this replica doesn't serve fails the attempt as transient, appending
-     nothing (no `started`, no `attempt.failed`);
-   - otherwise it appends `started` (the delivery's attempt, the host name, the resolved
-     `Profile`) and runs with the staged input read by its SHA-256, `After` at the last
-     checkpoint, the `queued` event's three extracts, and `Options.Final` from
-     `messaging.Worker.Final`.
-4. **During the run.** Each `Checkpoint` appends `checkpoint`, caused by the attempt's `started`.
-   Parts, outputs, warnings, inferences, batches, and progress append nothing (`event-stream`). At
-   `Done`, `completed`, whose `Manifest` is `Job.Results` with the attempt's `Done`, counting no
-   batches yet. A redelivery resumes from the last checkpoint and replays finished work from the
-   cache; a job with a document extract restarts from the beginning.
-5. **Fencing.** While a run lasts, the worker follows the job's subject with `Journal.Follow`,
-   headers only, from its own `started`. A `cancel_requested` ends the run, appends `cancelled`,
-   and acknowledges; a newer `started` ends the run and appends nothing. An append refused because
-   another write landed first re-decides from the stored job with the same outcomes. A lost
-   stream surfaces at the job's next append.
-6. **Failure.** An attempt that ends without completing, unfenced, with deliveries left (a drain
-   and a lost extension included) appends `attempt.failed` with its error, through a bounded
-   context detached from the ended one, then returns a transient error. An error
-   `docinfer.Permanent` recognizes, or a missing staged input, returns as permanent. A full disk
-   under `work_dir` fails the attempt as transient.
-7. **Dead letters.** The dead-letter worker takes `bunrei.work.dead`, parking its own dead letters
-   on `bunrei.work.dead.parked`. For each it appends `failed` with the attempt count and last
-   error from the headers, caused by the job's last `started`, or with no `causationid` when the
-   job never started, then acknowledges. A job already ended is acknowledged, nothing appended.
-8. **Workers.** Each replica runs `workers` work-worker members and one dead-letter member, each
-   through `messaging.Runtime.Work`, started after the schema, pipelines, and dispatcher and
-   drained before them.
-9. **Docs and context.** The composition root's package doc describes the new nodes; the context
-   README's capability map marks jobs built; the configuration page gains the three blocks and the
-   sizing rule; the repository's development configuration names a `work_dir` explicitly.
-
-**Test seams**
-- The jobs worker's handlers at the unit tier: go-messaging's memory journal and queue, a
-  dispatcher over stand-in stages, pipelines over aitest.
-- The config package's load and finalize.
-- The integration tier: the composed binary against the compose stack and the stand-in gateway.
-
-**Slices**
-1. **Upgrade capstone-bunrei**: docproc v0.11.0 (root and `client`); docproc/postgres and
-   docproc/storage v0.1.9; go-messaging and go-messaging/nats v0.7.0, go-messaging/postgres
-   v0.6.0; claude-plugins 0.25.0, ignoring `.agent/state/` while keeping `.claude/briefs/`
-   ignored; jdx/mise-action v5.4.0. Done when `marathon currency` exits 0, or reports only held
-   items, with the check passing.
-2. **The `docproc`, `jobs`, and `messaging` blocks**: layering, environment overrides, defaults,
-   refusals, `config.json`'s starting values, the configuration page with the sizing rule. Demo:
-   loading the configuration shows the assembled run; a bad key is refused naming its source.
-3. **The dispatcher at startup**: `work_dir` checked and emptied, stages built with `exclude`, the
-   stage table logged, the index, dispatcher, and one runner per profile composed. Demo: the
-   service starts, logs its stage table, and refuses a missing `work_dir`.
-4. **Running a job**: the work worker's handler from `started` through `completed`, checkpoints
-   and resume, `Final`, the unserved-profile, permanent, disk-full, and drain outcomes, and
-   `attempt.failed`, at the unit tier over the memory queue. Demo: a submitted text document
-   reaches `completed` through GetJob.
-5. **Fencing**: Follow-based fencing for `cancel_requested` and a newer `started`, and the
-   refused-append path. Demo: CancelJob on a running job ends it `cancelled`.
-6. **The dead-letter worker**: `failed` from the headers, with or without a `causationid`, and
-   acknowledging a job already ended. Demo: a permanently failing job reaches `failed`.
-7. **Workers per replica and recovery**: the `workers` members and the dead-letter member composed
-   as reactors, the package doc and capability map; integration: two instances, each with its own
-   `work_dir`, one killed mid-job, the other finishing from its checkpoint to `completed`.
-
-**Out of scope**
-
-Appending part, output, warning, inference, and batch events, and counting batches
-(`event-stream`); prompt overrides (`prompts`); packaging the tools and the required routes
-(`tool-packaging`); a startup free-space guard; settings for tool `Env`; consuming parked dead
-letters; releasing `client`; changes to docproc, docinfer, go-messaging, or ai-hosting.
-
-**Door**
-
-Two-way. The task releases nothing; `client`'s docproc v0.11.0 requirement stays unreleased until
-`prompts`.
-
-## Progress
-
-slices 7/7 committed · standards done · spec done · editor done
 
 ## Decisions
 
