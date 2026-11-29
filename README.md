@@ -30,12 +30,12 @@ Ctrl-C drains in-flight requests and exits with `server stopped`.
 ## Tasks
 
 Each task wraps a plain command, so the repository works without mise. The multi-line tasks are
-file tasks in [`mise-tasks/`](mise-tasks/). An agent, under `MISE_ENV=agent`, also has `test`,
-`vet`, `lint`, and the check's steps one at a time (`check:go`, `check:lints`, `check:secrets`):
+file tasks in [`mise-tasks/`](mise-tasks/). An agent (`MISE_ENV=agent`) also has `test`,
+`vet`, `lint`, and a `check:<step>` task for each step script in `scripts/check/`:
 
 | Task | Command | What it does |
 |------|---------|--------------|
-| `mise run check` | build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `lint-context`, `lint-references`, `scripts/check/secrets.sh` | The one read-only check, as CI runs it, through the step scripts under `scripts/check/`; the context and reference lints run at the project root and, when the project is nested in a git repository, at its top level |
+| `mise run check` | build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `lint-context`, `lint-references`, `scripts/check/secrets.sh` | The one read-only check, as CI runs it, through the step scripts in `scripts/check/`; the context and reference lints also run at the git top level when the project is nested |
 | `mise run currency` | `bash scripts/currency.sh` | Report requirements, Go version, tools, and action pins behind their latest |
 | `mise run upgrade` | `go mod edit -go=<current minor> -toolchain=none`, `go get <direct>@latest`, `go mod tidy`, `mise upgrade --bump --local` | Upgrade the go directive, requirements, and tools, rewriting `go.mod` and `mise.toml` |
 | `mise run build` | `go build -o bin/ ./...` | Build the commands into the git-ignored `bin/` |
@@ -47,16 +47,15 @@ file tasks in [`mise-tasks/`](mise-tasks/). An agent, under `MISE_ENV=agent`, al
 
 ## Testing
 
-Bunrei has three test tiers. The unit tier is hermetic and runs on every pull request: `go test -race ./...`,
-touching no service, network, or disk. The integration tier is the `integration` package: an
-untagged harness that builds `cmd/server` once, runs it as a subprocess configured by `BUNREI_*`
-variables on a port it reserved, and drives it through its HTTP surface, over the toolkit the
-SDKs ship for the purpose (go-core's `process/processtest`, go-web-sdk's `webtest`). Where a
-capability has no route, the harness composes the service's own nodes in the test process, and a
-test opens its own PostgreSQL pool or NATS connection to read beneath the API. Under the
-`integration` build tag, the suite asserts the service's behavior through its API. It runs on
-merge to main and on demand, below the per-PR rate by design; a release is cut only from a main
-whose run has passed.
+Bunrei has three test tiers. The unit tier is hermetic and runs on every pull request:
+`go test -race ./...`, touching no service, network, or disk. The integration tier is the
+`integration` package: an untagged harness that builds `cmd/server` once, runs it as a subprocess
+configured by `BUNREI_*` variables on a port it reserved, and drives it through its HTTP surface,
+over go-core's `process/processtest` and go-web-sdk's `webtest`. Where a capability has no route,
+the harness composes the service's own nodes in the test process, and a test opens its own
+PostgreSQL pool or NATS connection to read beneath the API. Under the `integration` build tag, the
+suite asserts the service's behavior through its API. It runs on merge to main and on demand, below
+the per-PR rate by design; a release is cut only from a main whose run has passed.
 
 The live tier, under the `live` build tag in the same package, resolves the base configuration's
 starting profile against the real model gateway and embeds one text under the gateway key. It
@@ -64,8 +63,10 @@ skips without `AI_GATEWAY_TOKEN`, and no CI job runs it; `mise run test:live` ru
 key ([Secrets](docs/secrets.md)).
 
 Tests are black-box: golangci-lint's `testpackage` keeps every test in its package's `_test`
-package, driving the exported API. `export_test.go` is the one white-box file allowed, and only
-to export a clock or probe hook the API cannot reach deterministically.
+package. A package's unit tests live in `<pkg>/test/`, and `internal/app`'s fixtures in the internal
+[`apptest`](internal/app/apptest/doc.go) package. The one white-box file, `export_test.go`, stays
+beside the source and exports only a clock or probe hook. `cmd/server` has no unit tests; the
+integration tier runs it (`architecture/standards/go-elemental/principles/tests-and-docs.md`).
 
 `internal/app`'s graph tests check the composition itself. Each `Nodes` field names its node
 (go-core's `graphtest.CheckNames`). A Build of the root set, `App.Roots` plus the lifecycle
@@ -74,12 +75,13 @@ a reactor sits below the server by its membership of the reactors group alone, a
 between nodes is dropped but one: the server's order after the reactors group, while the group
 is empty. Each check is shown failing on a fixture that breaks it, with the layer table.
 
-The suite asserts the baseline (boot, both probes, and the drain) and, beside it, each built
-capability: the schema's tables, the content and input stores' round-trips, the provisioned
-streams, the job root over NATS, and a sweep pass deleting an aged object. The suite runs on
-Bunrei's compose stack (NATS, PostgreSQL, and SeaweedFS): `mise run integration` boots it as an
-isolated compose project on its own ports, runs the suite, and tears it down with its volumes on
-exit, so a developer's stack and data are never touched. [Compose](compose/README.md) describes the stack.
+The suite asserts the baseline (boot, both probes, the drain, and, through `integration.Run`, a bad
+`BUNREI_*` value failing the configuration load) and, beside it, each built capability: the schema's
+tables, the content and input stores' round-trips, the provisioned streams, the job root over NATS,
+and a sweep pass deleting an aged object. The suite runs on Bunrei's compose stack (NATS,
+PostgreSQL, and SeaweedFS): `mise run integration` boots it as an isolated compose project on its
+own ports, runs the suite, and tears it down with its volumes on exit, so a developer's stack and
+data are never touched. [Compose](compose/README.md) describes the stack.
 
 ## Configuration
 
