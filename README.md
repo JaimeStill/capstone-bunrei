@@ -29,22 +29,21 @@ Ctrl-C drains in-flight requests and exits with `server stopped`.
 
 ## Tasks
 
-Each task wraps a plain command, so the repository works without mise:
+Each task wraps a plain command, so the repository works without mise. The multi-line tasks are
+file tasks in [`mise-tasks/`](mise-tasks/). An agent, under `MISE_ENV=agent`, also has `test`,
+`vet`, `lint`, and the check's steps one at a time (`check:go`, `check:lints`, `check:secrets`):
 
 | Task | Command | What it does |
 |------|---------|--------------|
-| `mise run check` | build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `lint-context`, `lint-references`, `lint-secrets` | The one read-only check, as CI runs it; the context and reference lints run at the project root and, when the project is nested in a git repository, at its top level |
+| `mise run check` | build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `lint-context`, `lint-references`, `scripts/check/secrets.sh` | The one read-only check, as CI runs it, through the step scripts under `scripts/check/`; the context and reference lints run at the project root and, when the project is nested in a git repository, at its top level |
 | `mise run currency` | `bash scripts/currency.sh` | Report requirements, Go version, tools, and action pins behind their latest |
 | `mise run upgrade` | `go mod edit -go=<current minor> -toolchain=none`, `go get <direct>@latest`, `go mod tidy`, `mise upgrade --bump --local` | Upgrade the go directive, requirements, and tools, rewriting `go.mod` and `mise.toml` |
-| `mise run build` | `go build ./...` | Build the module |
-| `mise run vet` | `go vet -tags integration,live ./...` | Compile-check and vet, the integration and live suites included |
+| `mise run build` | `go build -o bin/ ./...` | Build the commands into the git-ignored `bin/` |
 | `mise run serve` | `go run ./cmd/server` | Run the service locally, with the gateway key ([Secrets](#secrets)) |
-| `mise run test` | `go test -race ./...` | Run the unit tier |
 | `mise run integration` | `docker compose up -d --wait --build`, then `go test -race -count=1 -tags integration ./integration/` | Run the integration tier against the built service on the isolated compose stack, then tear the stack down |
 | `mise run test:live` | `go test -race -count=1 -v -tags live -run '^TestLive' ./integration/` | Run the live tier against the real model gateway, with the gateway key ([Secrets](#secrets)) |
 | `mise run fmt` | `gofmt -w .` | Format the source |
 | `mise run tidy` | `go mod tidy` | Reconcile module requirements |
-| `mise run lint` | `golangci-lint run --build-tags integration,live ./...` | Lint, the integration and live suites included |
 
 ## Testing
 

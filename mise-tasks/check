@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#MISE description="Build, vet, format, fix, tidy, test the unit tier, and lint every module, vetting, fixing, and linting the integration and live suites too, then run lint-context and lint-references at the project root and, when the project is nested, at the git top level, then lint the secrets, running the step scripts under scripts/check/; writes nothing"
+# The one read-only check, as CI runs it: scripts/check/go.sh stops the check at its first failing
+# gate; the lints and secrets steps then both run, and the check fails if either fails.
+# See architecture/standards/go-elemental/principles/release-and-ci.md
+set -eu
+scripts/check/go.sh
+fail=0
+scripts/check/lints.sh || fail=1
+scripts/check/secrets.sh || fail=1
+exit "$fail"
