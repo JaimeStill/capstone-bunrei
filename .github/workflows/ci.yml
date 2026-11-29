@@ -1,5 +1,5 @@
-# CI: the check on every push and pull request, and the integration tier on push to main and on
-# demand.
+# CI: the check on every push and pull request, and the integration and image tiers on push to main
+# and on demand.
 # See architecture/standards/go-elemental/principles/release-and-ci.md
 name: CI
 
@@ -31,3 +31,14 @@ jobs:
 
       - name: mise run integration
         run: mise run integration
+
+  image:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: jdx/mise-action@v5.4.0
+
+      - name: mise run image
+        run: mise run image

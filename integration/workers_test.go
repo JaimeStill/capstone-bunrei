@@ -9,7 +9,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/json/jsontext"
 	"fmt"
 	"net/http"
 	"os"
@@ -27,7 +26,6 @@ import (
 	"github.com/standards-lab/docinfer"
 	"github.com/standards-lab/docinfer/job"
 	"github.com/standards-lab/docproc/dispatch"
-	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-core/process/processtest"
 	"github.com/standards-lab/go-web-sdk/webtest"
@@ -36,86 +34,14 @@ import (
 	"github.com/JaimeStill/capstone-bunrei/integration"
 )
 
-const (
-	dimensions     = 1024
-	passage        = "passage: "
-	recoveryMarker = "the paragraph the first instance never finishes"
-)
-
-type inference struct {
-	*aitest.Endpoint
-	hold func(text string) bool
-
-	mu       sync.Mutex
-	embedded []string
-	held     chan struct{}
-	once     sync.Once
-}
-
-func newInference(t *testing.T, hold func(text string) bool) *inference {
-	t.Helper()
-	g := &inference{hold: hold, held: make(chan struct{})}
-	g.Endpoint = aitest.Serve(t, aitest.Routes{
-		Models: func(context.Context, aitest.ModelsRequest) aitest.Reply {
-			var r aitest.ModelsReply
-			for _, e := range integration.Listing {
-				r.Entries = append(r.Entries, jsontext.Value(e))
-			}
-			return r
-		},
-		Tokenize: func(_ context.Context, req aitest.TokenizeRequest) aitest.Reply {
-			return aitest.TokenizeReply{Count: len(strings.Fields(req.Prompt))}
-		},
-		Embeddings: g.embed,
-		ChatCompletions: func(ctx context.Context, req aitest.ChatRequest) aitest.Reply {
-			if g.hold != nil && g.hold(req.Messages[len(req.Messages)-1].Text) {
-				return g.park(ctx)
-			}
-			return aitest.ChatReply{Chunks: []string{`{}`}, PromptTokens: 4, CompletionTokens: 1}
-		},
-	})
-	return g
-}
+const recoveryMarker = "the paragraph the first instance never finishes"
 
 func stalled(t *testing.T) *inference {
 	return newInference(t, func(string) bool { return true })
 }
 
-func (g *inference) embed(ctx context.Context, req aitest.EmbeddingRequest) aitest.Reply {
-	if g.hold != nil && slices.ContainsFunc(req.Input, g.hold) {
-		return g.park(ctx)
-	}
-	vectors := make([][]float32, len(req.Input))
-	for i := range vectors {
-		vectors[i] = make([]float32, dimensions)
-		vectors[i][0] = float32(i + 1)
-	}
-	g.mu.Lock()
-	for _, text := range req.Input {
-		g.embedded = append(g.embedded, strings.TrimPrefix(text, passage))
-	}
-	g.mu.Unlock()
-	return aitest.EmbeddingsReply{Vectors: vectors, PromptTokens: len(req.Input)}
-}
-
-func (g *inference) park(ctx context.Context) aitest.Reply {
-	g.once.Do(func() { close(g.held) })
-	<-ctx.Done()
-	return aitest.ErrorReply{Status: http.StatusServiceUnavailable, Message: "parked"}
-}
-
-func (g *inference) answered() []string {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return slices.Clone(g.embedded)
-}
-
 func gatewayOf(g *inference) integration.Options {
 	return integration.Options{Gateway: g.Endpoint}
-}
-
-func pending(j client.Job) bool {
-	return j.State == client.StateQueued || j.State == client.StateRunning
 }
 
 func sameJob(a, b client.Job) bool {
@@ -135,16 +61,6 @@ func awaitState(t *testing.T, c *webtest.Client, id string, state client.State) 
 		return j.State == state
 	})
 	return j
-}
-
-func ofType(es []event.Event, typ string) []event.Event {
-	var out []event.Event
-	for _, e := range es {
-		if e.Type == typ {
-			out = append(out, e)
-		}
-	}
-	return out
 }
 
 func textSubmit(content string) client.Submit {
