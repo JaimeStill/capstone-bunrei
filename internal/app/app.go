@@ -23,6 +23,7 @@ import (
 	"github.com/JaimeStill/capstone-bunrei/domain/jobs"
 	"github.com/JaimeStill/capstone-bunrei/domain/outputs"
 	"github.com/JaimeStill/capstone-bunrei/domain/profiles"
+	"github.com/JaimeStill/capstone-bunrei/domain/prompts"
 	"github.com/JaimeStill/capstone-bunrei/domain/submissions"
 	"github.com/JaimeStill/capstone-bunrei/domain/uploads"
 	"github.com/JaimeStill/capstone-bunrei/internal/config"
@@ -93,16 +94,19 @@ type Nodes struct {
 	// Domain (domain.go): the job root over the job journal; ListProfiles
 	// over the pipelines; the uploads store over the sql and the storage;
 	// Submit over the sql, the profiles, the input, the job root, and the
-	// work queue; and GetOutput over the content, each ordered after the
-	// schema as every domain node is. Submit, the job root, ListProfiles,
-	// GetOutput, and the uploads store mount their routes, the uploads
-	// store's completing Submit's Complete, and the sweeper Uses the
-	// uploads store and Submit for their reclaimers.
+	// work queue; GetOutput over the content; and the prompt overrides
+	// over the sql and the pipelines' default prompts, each ordered after
+	// the schema as every domain node is. Submit, the job root,
+	// ListProfiles, GetOutput, the prompt overrides, and the uploads store
+	// mount their routes, the uploads store's completing Submit's
+	// Complete, and the sweeper Uses the uploads store and Submit for
+	// their reclaimers.
 	Jobs        *graph.Node[*jobs.Service]
 	Profiles    *graph.Node[*profiles.Service]
 	Uploads     *graph.Node[*uploads.Service]
 	Submissions *graph.Node[*submissions.Service]
 	Outputs     *graph.Node[*outputs.Service]
+	Prompts     *graph.Node[*prompts.Service]
 
 	// Reactors (reactors.go): the group each reactor joins with graph.In.
 	// A reactor is reached by no Use, so the group is one of [App.Roots],

@@ -12,7 +12,15 @@
 //   - [Client.CancelJob]: POST /jobs/{id}/cancel;
 //   - [Client.GetJob]: GET /jobs/{id};
 //   - [Client.GetOutput]: GET /outputs/{sha256}, the content streamed;
-//   - [Client.ListProfiles]: GET /profiles, each [Profile] Bunrei serves.
+//   - [Client.ListProfiles]: GET /profiles, each [Profile] Bunrei serves;
+//   - [Client.CreatePromptOverride]: POST /prompt-overrides;
+//   - [Client.UpdatePromptOverride]: PUT /prompt-overrides/{id};
+//   - [Client.DeletePromptOverride]: DELETE /prompt-overrides/{id};
+//   - [Client.ActivatePromptOverride]: POST /prompt-overrides/{id}/activate;
+//   - [Client.DeactivatePromptOverride]: POST /prompt-overrides/{id}/deactivate;
+//   - [Client.GetPromptOverride]: GET /prompt-overrides/{id};
+//   - [Client.ListPromptOverrides]: GET /prompt-overrides, a page of overrides in go-web-sdk's
+//     Page envelope, newest first.
 //
 // [Client.Upload] sends a document past the small-document limit as a resumable upload: POST
 // /uploads creates it, PATCH /uploads/{upload} appends each chunk, and HEAD /uploads/{upload}
@@ -32,11 +40,22 @@
 //   - [Profile]: a processing profile and the docinfer Profile it resolves to, which
 //     ListProfiles returns.
 //
+// The prompt overrides' types:
+//
+//   - [PromptOverride]: instructions that replace a profile's default for one stage while
+//     active, which GetPromptOverride returns;
+//   - [Stage]: the stage an override replaces the instructions of, [StageVision] or
+//     [StageTranscription].
+//
 // The Commands:
 //
 //   - [Submit]: a whole document queued as a job under the caller's idempotency ID;
 //   - [CompleteUpload]: a completed upload queued as a job, named by the [Upload] its completing
-//     request answers.
+//     request answers;
+//   - [CreatePromptOverride]: an override stored inactive under its name;
+//   - [UpdatePromptOverride]: an unused override's profile, stage, name, and instructions.
+//
+// The Queries' parameters: [ListPromptOverrides], the page and filters of ListPromptOverrides.
 //
 // The data of the job's events, each bunrei.job. followed by the event's name:
 //
@@ -48,11 +67,13 @@
 // The error type is [Problem]. A refusal is an RFC 9457 problem whose type is [ProblemPrefix]
 // followed by its name: [ProblemInvalidRequest], [ProblemContentTooLarge],
 // [ProblemExtractionTooLarge], [ProblemSubmitConflict], [ProblemJobNotFound], [ProblemJobEnded],
-// [ProblemOutputNotFound], [ProblemUploadNotFound], and [ProblemUnknownProfile]. The Client
-// returns one as a [*Problem], and errors.Is matches it against the sentinel of its type:
-// [ErrInvalidRequest], [ErrContentTooLarge], [ErrExtractionTooLarge], [ErrSubmitConflict],
-// [ErrJobNotFound], [ErrJobEnded], [ErrOutputNotFound], [ErrUploadNotFound], and
-// [ErrUnknownProfile].
+// [ProblemOutputNotFound], [ProblemUploadNotFound], [ProblemUnknownProfile],
+// [ProblemPromptOverrideNotFound], [ProblemPromptOverrideUsed], and
+// [ProblemPromptOverrideNameTaken]. The Client returns one as a [*Problem], and errors.Is matches
+// it against the sentinel of its type: [ErrInvalidRequest], [ErrContentTooLarge],
+// [ErrExtractionTooLarge], [ErrSubmitConflict], [ErrJobNotFound], [ErrJobEnded],
+// [ErrOutputNotFound], [ErrUploadNotFound], [ErrUnknownProfile], [ErrPromptOverrideNotFound],
+// [ErrPromptOverrideUsed], and [ErrPromptOverrideNameTaken].
 //
 // Each type's JSON is its wire shape, with snake_case member names, at the wire version
 // [Version], 1, which grows by addition only. Bunrei's events name it in their dataschema,

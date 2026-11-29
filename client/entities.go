@@ -1,6 +1,8 @@
 package client
 
 import (
+	"time"
+
 	"github.com/standards-lab/docinfer"
 	"github.com/standards-lab/docinfer/job"
 )
@@ -94,4 +96,30 @@ type Failed struct {
 type Profile struct {
 	Name     string           `json:"name"`
 	Resolved docinfer.Profile `json:"resolved"`
+}
+
+// Stage is a stage of a profile's pipeline whose prompt an override replaces the instructions of.
+type Stage string
+
+// The stages: vision, the prompt sent with each image, and transcription, the prompt sent with
+// each audio segment.
+const (
+	StageVision        Stage = "vision"
+	StageTranscription Stage = "transcription"
+)
+
+// PromptOverride is a prompt override as GetPromptOverride returns it: instructions stored at
+// runtime that replace a profile's default instructions for one stage while the override is
+// active. At most one override of a profile and stage is active. An override changes until an
+// attempt start first resolves it, which sets Used.
+type PromptOverride struct {
+	ID           string     `json:"id"`           // a UUIDv7, which Bunrei mints
+	Profile      string     `json:"profile"`      // the versioned processing profile
+	Stage        Stage      `json:"stage"`        // the stage whose instructions it replaces
+	Name         string     `json:"name"`         // unique within its profile and stage
+	Instructions string     `json:"instructions"` // the instructions it sends in the default's place
+	Active       bool       `json:"active"`       // whether its profile and stage send it
+	Created      time.Time  `json:"created"`      // when it was created
+	Updated      time.Time  `json:"updated"`      // when it last changed
+	Used         *time.Time `json:"used"`         // when an attempt start first resolved it; null until then
 }

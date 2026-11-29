@@ -356,3 +356,154 @@ func TestClient_AProfileBunreiDoesNotServeQueuesNothing(t *testing.T) {
 		t.Fatalf("exit = %d, want 0:\n%s", code, s.Output())
 	}
 }
+
+func TestClient_PromptOverridesCreateRenameMoveActivateDelete(t *testing.T) {
+	full, silent := uniqueProfile("client"), uniqueProfile("mute")
+	s := integration.Start(t, integration.Options{Env: []string{
+		servedProfiles(t, configtest.Profile(full, 1), withoutStage(t, configtest.Profile(silent, 1), "transcription")),
+	}})
+	c := protocol(t, s, http.DefaultTransport)
+	ctx := context.Background()
+	profile := full + "@v1"
+
+	created, err := c.CreatePromptOverride(ctx, client.CreatePromptOverride{
+		Profile: profile, Stage: client.StageVision, Name: "terse", Instructions: "Describe the image tersely.",
+	})
+	if err != nil {
+		t.Fatalf("CreatePromptOverride: %v", err)
+	}
+	if created.Profile != profile || created.Stage != client.StageVision || created.Name != "terse" || created.Active || created.Used != nil {
+		t.Errorf("CreatePromptOverride = %+v, want terse, inactive and unused", created)
+	}
+	if got, err := c.GetPromptOverride(ctx, created.ID); err != nil || got.ID != created.ID || got.Instructions != created.Instructions {
+		t.Errorf("GetPromptOverride = %+v, %v; want %+v", got, err, created)
+	}
+
+	renamed, err := c.UpdatePromptOverride(ctx, client.UpdatePromptOverride{
+		ID: created.ID, Profile: profile, Stage: client.StageVision, Name: "brief", Instructions: "Describe the image briefly.",
+	})
+	if err != nil || renamed.Name != "brief" || renamed.Instructions != "Describe the image briefly." {
+		t.Fatalf("rename = %+v, %v; want brief", renamed, err)
+	}
+	active, err := c.ActivatePromptOverride(ctx, created.ID)
+	if err != nil || !active.Active {
+		t.Fatalf("ActivatePromptOverride = %+v, %v; want it active", active, err)
+	}
+	moved, err := c.UpdatePromptOverride(ctx, client.UpdatePromptOverride{
+		ID: created.ID, Profile: profile, Stage: client.StageTranscription, Name: "brief", Instructions: "Transcribe briefly.",
+	})
+	if err != nil || moved.Stage != client.StageTranscription || moved.Active {
+		t.Fatalf("move = %+v, %v; want it in transcription, inactive", moved, err)
+	}
+	if active, err = c.ActivatePromptOverride(ctx, created.ID); err != nil || !active.Active {
+		t.Fatalf("ActivatePromptOverride of the moved override = %+v, %v; want it active", active, err)
+	}
+	if again, err := c.ActivatePromptOverride(ctx, created.ID); err != nil || !again.Updated.Equal(active.Updated) {
+		t.Errorf("ActivatePromptOverride of the active override = %+v, %v; want it unchanged", again, err)
+	}
+	inactive, err := c.DeactivatePromptOverride(ctx, created.ID)
+	if err != nil || inactive.Active {
+		t.Fatalf("DeactivatePromptOverride = %+v, %v; want it inactive", inactive, err)
+	}
+
+	other, err := c.CreatePromptOverride(ctx, client.CreatePromptOverride{
+		Profile: profile, Stage: client.StageTranscription, Name: "verbose", Instructions: "Transcribe everything.",
+	})
+	if err != nil {
+		t.Fatalf("CreatePromptOverride verbose: %v", err)
+	}
+	page, err := c.ListPromptOverrides(ctx, client.ListPromptOverrides{Profile: profile, Size: 1})
+	if err != nil {
+		t.Fatalf("ListPromptOverrides: %v", err)
+	}
+	if len(page.Items) != 1 || page.Items[0].ID != other.ID || !page.More || page.Next == "" || page.Total == nil || *page.Total != 2 {
+		t.Errorf("the first page = %+v, want verbose, newest, with more, a cursor, and a total of 2", page)
+	}
+	next, err := c.ListPromptOverrides(ctx, client.ListPromptOverrides{Profile: profile, Size: 1, Cursor: page.Next})
+	if err != nil || len(next.Items) != 1 || next.Items[0].ID != created.ID || next.More {
+		t.Errorf("the page after the cursor = %+v, %v; want brief alone", next, err)
+	}
+	inactiveOnly := false
+	if got, err := c.ListPromptOverrides(ctx, client.ListPromptOverrides{Profile: profile, Stage: client.StageVision, Active: &inactiveOnly}); err != nil || len(got.Items) != 0 {
+		t.Errorf("the inactive vision overrides = %+v, %v; want none", got, err)
+	}
+
+	unknown := uuid.NewV7().String()
+	refusals := []struct {
+		name     string
+		call     func() error
+		sentinel *client.Problem
+	}{
+		{"a taken name", func() error {
+			_, err := c.CreatePromptOverride(ctx, client.CreatePromptOverride{Profile: profile, Stage: client.StageTranscription, Name: "verbose", Instructions: "x"})
+			return err
+		}, client.ErrPromptOverrideNameTaken},
+		{"a profile not served", func() error {
+			_, err := c.CreatePromptOverride(ctx, client.CreatePromptOverride{Profile: "standard@v9", Stage: client.StageVision, Name: "x", Instructions: "x"})
+			return err
+		}, client.ErrUnknownProfile},
+		{"a stage the profile doesn't run", func() error {
+			_, err := c.UpdatePromptOverride(ctx, client.UpdatePromptOverride{ID: other.ID, Profile: silent + "@v1", Stage: client.StageTranscription, Name: "x", Instructions: "x"})
+			return err
+		}, client.ErrUnknownProfile},
+		{"a stage that is neither", func() error {
+			_, err := c.CreatePromptOverride(ctx, client.CreatePromptOverride{Profile: profile, Stage: "audio", Name: "x", Instructions: "x"})
+			return err
+		}, client.ErrInvalidRequest},
+		{"an ID that is not a UUID", func() error {
+			_, err := c.GetPromptOverride(ctx, "override-1")
+			return err
+		}, client.ErrInvalidRequest},
+		{"a list by a stage that is neither", func() error {
+			_, err := c.ListPromptOverrides(ctx, client.ListPromptOverrides{Stage: "audio"})
+			return err
+		}, client.ErrInvalidRequest},
+		{"an unknown override's Get", func() error {
+			_, err := c.GetPromptOverride(ctx, unknown)
+			return err
+		}, client.ErrPromptOverrideNotFound},
+		{"an unknown override's Activate", func() error {
+			_, err := c.ActivatePromptOverride(ctx, unknown)
+			return err
+		}, client.ErrPromptOverrideNotFound},
+		{"an unknown override's Delete", func() error { return c.DeletePromptOverride(ctx, unknown) }, client.ErrPromptOverrideNotFound},
+	}
+	for _, tc := range refusals {
+		wantProblem(t, tc.name, tc.call(), tc.sentinel)
+	}
+
+	if err := c.DeletePromptOverride(ctx, created.ID); err != nil {
+		t.Fatalf("DeletePromptOverride: %v", err)
+	}
+	_, err = c.GetPromptOverride(ctx, created.ID)
+	wantProblem(t, "GetPromptOverride after the delete", err, client.ErrPromptOverrideNotFound)
+
+	if code := s.Stop(t); code != 0 {
+		t.Fatalf("exit = %d, want 0:\n%s", code, s.Output())
+	}
+}
+
+func TestClient_AUsedPromptOverrideIsRefused(t *testing.T) {
+	full := uniqueProfile("used")
+	s := integration.Start(t, integration.Options{Env: []string{servedProfiles(t, configtest.Profile(full, 1))}})
+	c := protocol(t, s, http.DefaultTransport)
+	ctx := context.Background()
+	o, err := c.CreatePromptOverride(ctx, client.CreatePromptOverride{Profile: full + "@v1", Stage: client.StageVision, Name: "used", Instructions: "x"})
+	if err != nil {
+		t.Fatalf("CreatePromptOverride: %v", err)
+	}
+	if _, err := integration.Database(t).ExecContext(ctx, "UPDATE prompt_override SET used_at = CURRENT_TIMESTAMP WHERE id = $1", o.ID); err != nil {
+		t.Fatalf("mark the override used: %v", err)
+	}
+
+	_, err = c.UpdatePromptOverride(ctx, client.UpdatePromptOverride{ID: o.ID, Profile: o.Profile, Stage: o.Stage, Name: "renamed", Instructions: "x"})
+	wantProblem(t, "UpdatePromptOverride of a used override", err, client.ErrPromptOverrideUsed)
+	wantProblem(t, "DeletePromptOverride of a used override", c.DeletePromptOverride(ctx, o.ID), client.ErrPromptOverrideUsed)
+	if got, err := c.GetPromptOverride(ctx, o.ID); err != nil || got.Used == nil || got.Name != "used" {
+		t.Errorf("GetPromptOverride = %+v, %v; want it unchanged, with its used time", got, err)
+	}
+
+	if code := s.Stop(t); code != 0 {
+		t.Fatalf("exit = %d, want 0:\n%s", code, s.Output())
+	}
+}

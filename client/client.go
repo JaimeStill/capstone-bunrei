@@ -9,7 +9,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+
+	"github.com/standards-lab/go-web-sdk"
 )
 
 // Client calls Bunrei's API: one method per Command and Query, and [Client.Upload] for the
@@ -107,6 +110,106 @@ func (c *Client) ListProfiles(ctx context.Context) ([]Profile, error) {
 	var ps []Profile
 	err := c.do(ctx, http.MethodGet, c.url("profiles"), nil, http.StatusOK, &ps)
 	return ps, err
+}
+
+// CreatePromptOverride sends the CreatePromptOverride Command, POST /prompt-overrides, and
+// returns the override it stored, inactive. It refuses a name another override of the profile
+// and stage holds with [ErrPromptOverrideNameTaken], a profile Bunrei doesn't serve, or a stage
+// that profile doesn't run, with [ErrUnknownProfile], and a Command missing its name or
+// instructions, with a name past 255 bytes, or with a stage other than [StageVision] and
+// [StageTranscription] with [ErrInvalidRequest].
+func (c *Client) CreatePromptOverride(ctx context.Context, cmd CreatePromptOverride) (PromptOverride, error) {
+	var o PromptOverride
+	err := c.do(ctx, http.MethodPost, c.url("prompt-overrides"), cmd, http.StatusCreated, &o)
+	return o, err
+}
+
+// UpdatePromptOverride sends the UpdatePromptOverride Command, PUT /prompt-overrides/{id}, for
+// the override cmd names, and returns the override as it now stands. It refuses an override an
+// attempt start has resolved with [ErrPromptOverrideUsed], an unknown override with
+// [ErrPromptOverrideNotFound], and otherwise as [Client.CreatePromptOverride] does, an ID that
+// is not a UUID with [ErrInvalidRequest].
+func (c *Client) UpdatePromptOverride(ctx context.Context, cmd UpdatePromptOverride) (PromptOverride, error) {
+	var o PromptOverride
+	err := c.do(ctx, http.MethodPut, c.url("prompt-overrides", cmd.ID), cmd, http.StatusOK, &o)
+	return o, err
+}
+
+// DeletePromptOverride sends the DeletePromptOverride Command, DELETE /prompt-overrides/{id},
+// and returns once the override is deleted; when it was active, its profile and stage send their
+// default again. It refuses an override an attempt start has resolved with
+// [ErrPromptOverrideUsed], an unknown override with [ErrPromptOverrideNotFound], and an ID that
+// is not a UUID with [ErrInvalidRequest].
+func (c *Client) DeletePromptOverride(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, c.url("prompt-overrides", id), nil, http.StatusNoContent, nil)
+}
+
+// ActivatePromptOverride sends the ActivatePromptOverride Command, POST
+// /prompt-overrides/{id}/activate, and returns the override, active: its profile and stage's one
+// active override, the one active before it deactivated. An override already active is returned
+// unchanged. It refuses an override whose profile Bunrei no longer serves, or whose stage that
+// profile no longer runs, with [ErrUnknownProfile], an unknown override with
+// [ErrPromptOverrideNotFound], and an ID that is not a UUID with [ErrInvalidRequest].
+func (c *Client) ActivatePromptOverride(ctx context.Context, id string) (PromptOverride, error) {
+	var o PromptOverride
+	err := c.do(ctx, http.MethodPost, c.url("prompt-overrides", id, "activate"), nil, http.StatusOK, &o)
+	return o, err
+}
+
+// DeactivatePromptOverride sends the DeactivatePromptOverride Command, POST
+// /prompt-overrides/{id}/deactivate, and returns the override, inactive, its profile and stage
+// sending their default again. An override already inactive is returned unchanged. It refuses an
+// unknown override with [ErrPromptOverrideNotFound] and an ID that is not a UUID with
+// [ErrInvalidRequest].
+func (c *Client) DeactivatePromptOverride(ctx context.Context, id string) (PromptOverride, error) {
+	var o PromptOverride
+	err := c.do(ctx, http.MethodPost, c.url("prompt-overrides", id, "deactivate"), nil, http.StatusOK, &o)
+	return o, err
+}
+
+// GetPromptOverride sends the GetPromptOverride Query, GET /prompt-overrides/{id}, and returns the
+// override. It refuses an unknown override with [ErrPromptOverrideNotFound] and an ID that is
+// not a UUID with [ErrInvalidRequest].
+func (c *Client) GetPromptOverride(ctx context.Context, id string) (PromptOverride, error) {
+	var o PromptOverride
+	err := c.do(ctx, http.MethodGet, c.url("prompt-overrides", id), nil, http.StatusOK, &o)
+	return o, err
+}
+
+// ListPromptOverrides sends the ListPromptOverrides Query, GET /prompt-overrides, and returns the
+// page of overrides q asks for, newest first, each matching every filter q sets. The page's Next,
+// when set, is the Cursor that reads the page after it. It refuses a page or size out of the
+// server's bounds, a stage other than [StageVision] and [StageTranscription], and a cursor it
+// didn't issue for the same filters with [ErrInvalidRequest].
+func (c *Client) ListPromptOverrides(ctx context.Context, q ListPromptOverrides) (web.Page[PromptOverride], error) {
+	params := url.Values{}
+	set := func(name, value string) {
+		if value != "" {
+			params.Set(name, value)
+		}
+	}
+	set("profile", q.Profile)
+	set("stage", string(q.Stage))
+	if q.Active != nil {
+		set("active", strconv.FormatBool(*q.Active))
+	}
+	if q.Used != nil {
+		set("used", strconv.FormatBool(*q.Used))
+	}
+	if q.Page > 0 {
+		set("page", strconv.Itoa(q.Page))
+	}
+	if q.Size > 0 {
+		set("size", strconv.Itoa(q.Size))
+	}
+	set("cursor", q.Cursor)
+	target := c.url("prompt-overrides")
+	if len(params) > 0 {
+		target += "?" + params.Encode()
+	}
+	var page web.Page[PromptOverride]
+	err := c.do(ctx, http.MethodGet, target, nil, http.StatusOK, &page)
+	return page, err
 }
 
 func (c *Client) url(segments ...string) string {

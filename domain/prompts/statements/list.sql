@@ -1,0 +1,13 @@
+--| tier: standard
+--| key: id
+--| field: id uuid not null
+--| field: profile text not null
+--| field: stage text not null
+--| field: active boolean not null
+--| field: created_at timestamp with time zone not null
+--| field: used_at timestamp with time zone
+-- Every prompt override, as the reads return each. The SELECT list is the
+-- scan order. profile, stage, active, and used_at are the fields a filter
+-- names; created_at and id, declared not null as the table holds them,
+-- order the read newest first, and it continues by cursor.
+SELECT id, profile, stage, name, instructions, active, created_at, updated_at, used_at FROM prompt_override

@@ -182,7 +182,11 @@
 // /api/jobs/{id}/cancel, CancelJob. The outputs node is domain/outputs's
 // Service, GetOutput, over the content; it mounts /api/outputs/{sha256},
 // handed the server block's Transfer for the write deadline of the content
-// it streams. A package that does own a resource and run belongs in the
+// it streams. The prompts node is domain/prompts's Service, the prompt
+// overrides' Commands and Queries, over the sql and the pipelines, whose
+// default prompts are the lookup of the profiles an override may name and
+// the stages each runs; it mounts /api/prompt-overrides, handed the reads
+// block's limits, continued by cursor, for ListPromptOverrides. A package that does own a resource and run belongs in the
 // infrastructure layer, if it is built once at startup, or the reactors
 // layer, if it reacts to an external occurrence for the life of the
 // process. Each domain layer's route group mounts into the /api group, its
