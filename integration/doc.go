@@ -34,6 +34,9 @@
 //     Each process runs the service's workers on the work queue, so Launch
 //     and [Compose] purge the work queue stream at the test's cleanup, and
 //     no job one test leaves runs in a later test's process.
+//   - [Run] runs the service once to its exit and returns its stdout,
+//     stderr, and exit code apart, for a case whose service exits on its
+//     own.
 //   - [Service] is one running process: [Service.Addr], [Service.URL], and
 //     [Service.Client] reach it, and the embedded processtest.Process
 //     stops it and reads its output and exit code.

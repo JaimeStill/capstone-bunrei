@@ -206,6 +206,19 @@ func (s *Service) Ready(t testing.TB) *Service {
 	return s
 }
 
+// Run runs the service once with opts on a reserved loopback port, its
+// jobs' work_dir a temporary directory of the test's own, waits for it to
+// exit, and returns its stdout, stderr, and exit code apart: the shape of a
+// case whose service is expected to exit on its own.
+func Run(t testing.TB, opts Options) processtest.Result {
+	t.Helper()
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(processtest.FreePort(t)))
+	if opts.Gateway == nil {
+		opts.Gateway = Torii(t, Listing...)
+	}
+	return processtest.Run(t, processtest.Cmd{Env: environment(opts, addr, t.TempDir())})
+}
+
 func environment(opts Options, addr, workDir string) []string {
 	host, port, _ := net.SplitHostPort(addr)
 	env := []string{
