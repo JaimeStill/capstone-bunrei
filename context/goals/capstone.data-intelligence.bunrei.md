@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.bunrei
 
-- **State:** brief ready
-- **Task:** event-stream
-- **Branch:** event-stream
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -20,7 +20,7 @@
 12. [x] docproc-settings
 13. [x] jobs
 14. [x] prompts
-15. [ ] event-stream
+15. [x] event-stream
 16. [ ] tool-packaging
 17. [ ] foundation-notes
 
@@ -143,15 +143,6 @@ tally, and `client/v0.4.0` releases them.
 **Release**
 
 - capstone-bunrei: `client/v0.4.0`
-
-## Progress
-
-slices 6/6 committed · standards ✓ · spec ✓ · editor ✓
-- slice 2: the fence still appends through `Append` (reads from 0), once per fenced attempt; the
-  held fold lacks the events the follow saw.
-- slice 4: the integration fixture is a UTF-16LE text with a lone surrogate (a warning, no child
-  parts; parent-to-child causation proven at the unit tier); part event IDs come from the job
-  root's `ids`.
 
 ## Decisions
 
