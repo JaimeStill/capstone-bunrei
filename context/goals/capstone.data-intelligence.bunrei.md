@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.bunrei
 
-- **State:** idle
-- **Task:** none
-- **Branch:** none
+- **State:** building
+- **Task:** jobs
+- **Branch:** jobs
 
 ## Tasks
 
@@ -23,6 +23,120 @@
 15. [ ] event-stream
 16. [ ] tool-packaging
 17. [ ] foundation-notes
+
+## Task brief · jobs
+
+**Problem**
+
+Bunrei accepts jobs and enqueues them on BUNREI_WORK, but nothing runs them: every job stays
+`queued` until its 30 days pass. This task adds the worker side: docproc's dispatch and the
+profile's docinfer pipeline through `job.Runner` under a `docproc` settings block; checkpoints,
+cache replay, and fencing, so a redelivered or cancelled job recovers or stops cleanly; and a
+dead-letter worker that ends each job past its deliveries. Requires docproc v0.11.0 and
+go-messaging v0.7.0.
+
+**Behaviors**
+
+1. **Configuration.**
+   - `docproc` block: merged key by key across the config layers, then decoded by docproc's
+     `settings.Decode`; each key overridable by `BUNREI_DOCPROC_<KEY>`, read as JSON or else as a
+     JSON string; a refused value names the file key or variable it came from. The four optional
+     keys may be omitted; `config.json` starts from cmd/docproc's values; a set 0 for
+     `concurrency`, `pdf_dpi`, or `output_writes` is refused.
+   - `jobs` block: `workers` (default max(1, GOMAXPROCS/2)); `checkpoint_every` 100; `work_dir`
+     required, no default; `exclude` route names, empty by default; `index_lease` 2m,
+     `index_flush` 256; work worker max deliver 5, ack wait 30s, backoff 30s, 2m, 10m;
+     dead-letter worker max deliver 10, ack wait 30s, backoff 10s, 1m.
+   - `messaging` block with `source` `bunrei`.
+   - Every key has an environment override. The configuration page describes each block and the
+     sizing rule: the volume under `work_dir` needs at least `workers` × `max_bytes` plus the
+     tools' scratch space, provisioned by the consumer without a quota like /tmp's.
+2. **Startup.** Refuses an unset `work_dir`, a `work_dir` that doesn't exist, and an unknown route
+   in `exclude`. Empties `work_dir`'s contents, never the directory, before the dispatcher is
+   built. Builds docproc's stages from the assembled settings with `exclude` and an empty tool
+   `Env`; logs docproc's stage table and requires no route (a route without tools is
+   `no_processor`). Builds one dispatcher over docproc's PostgreSQL index and the content store,
+   then one `job.Runner` per profile.
+3. **Running a delivery.** The work worker's handler loads the job:
+   - an ended job is acknowledged, nothing appended;
+   - a job with `cancel_requested` gets `cancelled`, caused by that event, without starting;
+   - a job whose profile this replica doesn't serve fails the attempt as transient, appending
+     nothing (no `started`, no `attempt.failed`);
+   - otherwise it appends `started` (the delivery's attempt, the host name, the resolved
+     `Profile`) and runs with the staged input read by its SHA-256, `After` at the last
+     checkpoint, the `queued` event's three extracts, and `Options.Final` from
+     `messaging.Worker.Final`.
+4. **During the run.** Each `Checkpoint` appends `checkpoint`, caused by the attempt's `started`.
+   Parts, outputs, warnings, inferences, batches, and progress append nothing (`event-stream`). At
+   `Done`, `completed`, whose `Manifest` is `Job.Results` with the attempt's `Done`, counting no
+   batches yet. A redelivery resumes from the last checkpoint and replays finished work from the
+   cache; a job with a document extract restarts from the beginning.
+5. **Fencing.** While a run lasts, the worker follows the job's subject with `Journal.Follow`,
+   headers only, from its own `started`. A `cancel_requested` ends the run, appends `cancelled`,
+   and acknowledges; a newer `started` ends the run and appends nothing. An append refused because
+   another write landed first re-decides from the stored job with the same outcomes. A lost
+   stream surfaces at the job's next append.
+6. **Failure.** An attempt that ends without completing, unfenced, with deliveries left (a drain
+   and a lost extension included) appends `attempt.failed` with its error, through a bounded
+   context detached from the ended one, then returns a transient error. An error
+   `docinfer.Permanent` recognizes, or a missing staged input, returns as permanent. A full disk
+   under `work_dir` fails the attempt as transient.
+7. **Dead letters.** The dead-letter worker takes `bunrei.work.dead`, parking its own dead letters
+   on `bunrei.work.dead.parked`. For each it appends `failed` with the attempt count and last
+   error from the headers, caused by the job's last `started`, or with no `causationid` when the
+   job never started, then acknowledges. A job already ended is acknowledged, nothing appended.
+8. **Workers.** Each replica runs `workers` work-worker members and one dead-letter member, each
+   through `messaging.Runtime.Work`, started after the schema, pipelines, and dispatcher and
+   drained before them.
+9. **Docs and context.** The composition root's package doc describes the new nodes; the context
+   README's capability map marks jobs built; the configuration page gains the three blocks and the
+   sizing rule; the repository's development configuration names a `work_dir` explicitly.
+
+**Test seams**
+- The jobs worker's handlers at the unit tier: go-messaging's memory journal and queue, a
+  dispatcher over stand-in stages, pipelines over aitest.
+- The config package's load and finalize.
+- The integration tier: the composed binary against the compose stack and the stand-in gateway.
+
+**Slices**
+1. **Upgrade capstone-bunrei**: docproc v0.11.0 (root and `client`); docproc/postgres and
+   docproc/storage v0.1.9; go-messaging and go-messaging/nats v0.7.0, go-messaging/postgres
+   v0.6.0; claude-plugins 0.25.0, ignoring `.agent/state/` while keeping `.claude/briefs/`
+   ignored; jdx/mise-action v5.4.0. Done when `marathon currency` exits 0, or reports only held
+   items, with the check passing.
+2. **The `docproc`, `jobs`, and `messaging` blocks**: layering, environment overrides, defaults,
+   refusals, `config.json`'s starting values, the configuration page with the sizing rule. Demo:
+   loading the configuration shows the assembled run; a bad key is refused naming its source.
+3. **The dispatcher at startup**: `work_dir` checked and emptied, stages built with `exclude`, the
+   stage table logged, the index, dispatcher, and one runner per profile composed. Demo: the
+   service starts, logs its stage table, and refuses a missing `work_dir`.
+4. **Running a job**: the work worker's handler from `started` through `completed`, checkpoints
+   and resume, `Final`, the unserved-profile, permanent, disk-full, and drain outcomes, and
+   `attempt.failed`, at the unit tier over the memory queue. Demo: a submitted text document
+   reaches `completed` through GetJob.
+5. **Fencing**: Follow-based fencing for `cancel_requested` and a newer `started`, and the
+   refused-append path. Demo: CancelJob on a running job ends it `cancelled`.
+6. **The dead-letter worker**: `failed` from the headers, with or without a `causationid`, and
+   acknowledging a job already ended. Demo: a permanently failing job reaches `failed`.
+7. **Workers per replica and recovery**: the `workers` members and the dead-letter member composed
+   as reactors, the package doc and capability map; integration: two instances, each with its own
+   `work_dir`, one killed mid-job, the other finishing from its checkpoint to `completed`.
+
+**Out of scope**
+
+Appending part, output, warning, inference, and batch events, and counting batches
+(`event-stream`); prompt overrides (`prompts`); packaging the tools and the required routes
+(`tool-packaging`); a startup free-space guard; settings for tool `Env`; consuming parked dead
+letters; releasing `client`; changes to docproc, docinfer, go-messaging, or ai-hosting.
+
+**Door**
+
+Two-way. The task releases nothing; `client`'s docproc v0.11.0 requirement stays unreleased until
+`prompts`.
+
+## Progress
+
+slices 0/7 committed · standards — · spec — · editor —
 
 ## Decisions
 
@@ -124,6 +238,23 @@
 - messaging-follow: released as go-messaging v0.7.0, nats/v0.7.0, and postgres/v0.6.0, which `jobs`
   pins.
 
+- jobs: the `docproc` block merges key by key across config layers, each key overridden by
+  `BUNREI_DOCPROC_<KEY>` (JSON, else a string), then `settings.Decode`. Rejected: replacing it
+  whole with one `BUNREI_DOCPROC`, as `profiles` does.
+- jobs: `work_dir` is required with no default; the consumer provisions space with enough storage
+  and no quota, unlike /tmp. Startup refuses it unset or missing and empties its contents, never
+  the directory; each replica and test instance names its own. Rejected: a default under TMPDIR.
+- jobs: `exclude` is a route list in the `jobs` block, empty by default, checked by
+  `stages.ParseRoutes`; the tool `Env` stays empty.
+- jobs: docproc's PostgreSQL index uses `index_lease` 2m and `index_flush` 256, `jobs` settings.
+- jobs: a job whose profile the replica doesn't serve fails the attempt as transient, with no
+  `started` or `attempt.failed`; the dead-letter worker's `failed` then has no `causationid`.
+- jobs: `client`'s docproc v0.11.0 requirement stays unreleased until `prompts` releases `client`.
+- jobs: no startup free-space guard; the volume under `work_dir` needs `workers` × `max_bytes`
+  plus tool scratch; a full disk fails the attempt as transient.
+- jobs: Bunrei builds a `messaging.Runtime` from a `messaging` block (`source` `bunrei`) to run its
+  workers through `Runtime.Work`.
+
 ## Pending edits
 
 - coordinator · `docs/data-intelligence.md`. "Open items": drop `state`'s question; go-messaging
@@ -199,8 +330,7 @@
   carries `scope`. `protocol.md`: `api`'s 409s, problem URNs, base64 Submit, upload's problems;
   `profiles`' 422 `unknown-profile` and `client/v0.2.0`.
 - coordinator · roadmap: `state` summary drops "uploads"; `event-stream` takes in-order delivery
-  within a group; `jobs` takes emptying docproc's working directory at startup and cancelling a
-  started job, and drops the enqueue. Backlog entries: picture metadata beyond EXIF (IPTC, maker
+  within a group. Backlog entries: picture metadata beyond EXIF (IPTC, maker
   notes, reverse geocoding); rendering Skype conversation records (`MediaMailConversation`: topic,
   start, end, missed) as metadata text; go-ai's default transcription instruction (sent for an empty
   docinfer prompt) absent from docinfer's transcription cache key; a Mikoshi prompt-tuning view over
@@ -208,6 +338,8 @@
   atomic batch publish, once nats.go supports it); a Postgres `SKIP LOCKED` provider of
   go-messaging's work-queue contract; docinfer cache retention; go-messaging's nats `Read` outliving
   its context during an ordered-consumer re-creation (fix: as Follow does, stop the iterator on
-  context end).
+  context end); consuming `bunrei.work.dead.parked`; honoring the gateway's `RetryAfter`.
 - architecture · `principles/tool-beside-library.md`: a library with several hosts exports its
   settings and their assembly; hosts keep their own transport (docinfer's `profile`).
+- capstone-data-intelligence · `context/events.md`, "Lineage and layer": `failed` may lack
+  `causationid`.
