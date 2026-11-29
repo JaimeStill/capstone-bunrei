@@ -317,3 +317,67 @@ func (a attempt) event(typ string, v any) (event.Event, error) {
 	}
 	return event.Event{Type: typ, Data: data, Extensions: map[string]string{ExtCausation: a.started}}, nil
 }
+
+const noOutcome = "the job's last attempt ended with no outcome"
+
+var errNoDeadLetter = errors.New("the delivery carries no dead letter")
+
+// DeadLetters is the dead-letter queue's handler: it ends each job the work queue dead-lettered,
+// appending failed on the job's subject through the job root.
+type DeadLetters struct {
+	root *Service
+}
+
+// NewDeadLetters constructs the dead-letter queue's handler over root, the job root.
+// Construction performs no I/O. A nil root is a wiring defect and panics.
+func NewDeadLetters(root *Service) *DeadLetters {
+	if root == nil {
+		panic("jobs: NewDeadLetters: nil job root")
+	}
+	return &DeadLetters{root: root}
+}
+
+// Handle ends the job of the dead letter work, the function go-messaging's Runtime.Work hands each
+// dead letter of the dead-letter worker group, and returns its outcome as [Worker.Handle] does.
+//
+// Handle appends failed, in one guarded append, with the attempt count and the last error of the
+// dead letter's headers, as messaging.DeadLetterOf reads them; a last attempt that ended with no
+// outcome gives the error "the job's last attempt ended with no outcome". failed is caused by the
+// job's last started, and carries no causationid when the job never started. A job that has
+// ended is acknowledged, and nothing is appended.
+//
+// A delivery whose context carries no dead letter, and a job with no events or whose ID is no
+// UUID, is refused as permanent. Any other error, the journal's included, returns as transient,
+// so the dead letter is redelivered under the dead-letter worker group's policy, and on its last
+// delivery is dead-lettered onto the group's DeadLetter.
+func (d *DeadLetters) Handle(ctx context.Context, work Work) error {
+	letter, ok := messaging.DeadLetterOf(ctx)
+	if !ok {
+		return event.Permanent(fmt.Errorf("job %s: %w", work.Job, errNoDeadLetter))
+	}
+	failed := client.Failed{Attempt: letter.Attempts, Error: letter.Err}
+	if !letter.Errored {
+		failed.Error = noOutcome
+	}
+	data, err := json.Marshal(failed)
+	if err != nil {
+		return fmt.Errorf("job %s: failed: %w", work.Job, err)
+	}
+	_, err = d.root.Append(ctx, work.Job, func(j Job) (event.Event, error) {
+		if j.Sequence == 0 {
+			return event.Event{}, fmt.Errorf("job %s: %w", work.Job, ErrNotFound)
+		}
+		e := event.Event{Type: TypeFailed, Data: data}
+		if j.startedEvent != "" {
+			e.Extensions = map[string]string{ExtCausation: j.startedEvent}
+		}
+		return e, nil
+	})
+	switch {
+	case errors.Is(err, ErrEnded):
+		return nil
+	case errors.Is(err, ErrNotFound), errors.Is(err, ErrInvalidID):
+		return event.Permanent(err)
+	}
+	return err
+}

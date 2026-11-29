@@ -28,6 +28,11 @@
 // An attempt that ends otherwise returns its error, permanent when docinfer.Permanent recognizes
 // it or the input is missing, and appends attempt.failed first when the job has deliveries left.
 //
+// [DeadLetters] is the dead-letter queue's handler: for each job the work queue dead-lettered it
+// appends failed, with the attempt count and last error of the dead letter's headers, caused by
+// the job's last started, or with no causationid when the job never started; a job that has
+// ended is acknowledged, and nothing is appended.
+//
 // The package's API:
 //
 //   - [Service], built by [New] over a Journal with [Options]: [Service.Load],
@@ -44,6 +49,8 @@
 //   - [Worker], built by [NewWorker] over the job root with a [WorkerConfig]: [Worker.Handle],
 //     the work queue's handler, over the [Runners], [Profiles], and [Inputs] lookups the
 //     composition root gives it.
+//   - [DeadLetters], built by [NewDeadLetters] over the job root: [DeadLetters.Handle], the
+//     dead-letter queue's handler.
 //   - [ErrNotFound], [ErrInvalidID], [ErrUnknownType], [ErrEnded], [ErrUnserved], and
 //     [ErrInputMissing].
 package jobs

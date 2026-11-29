@@ -35,6 +35,7 @@ type Job struct {
 	cancelRequest string
 	queued        client.Queued
 	queuedEvent   string
+	startedEvent  string
 	digest        []byte
 }
 
@@ -88,7 +89,7 @@ func (j Job) apply(e event.Event) (Job, error) {
 		if err := decode(e, &d); err != nil {
 			return j, err
 		}
-		j.State, j.Attempt = client.StateRunning, d.Attempt
+		j.State, j.Attempt, j.startedEvent = client.StateRunning, d.Attempt, e.ID
 		j.Attempts = append(j.Attempts, client.Attempt{})
 	case TypeAttemptFailed:
 		var d client.AttemptFailed

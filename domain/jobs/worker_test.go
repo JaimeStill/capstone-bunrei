@@ -111,6 +111,7 @@ type workFixture struct {
 	inputs   *dispatch.MemoryContent
 	content  *failingContent
 	pipeline *docinfer.Pipeline
+	cache    *docinfer.MemoryCache
 	group    messaging.Worker
 
 	refuse func(ctx context.Context, text string) aitest.Reply
@@ -126,6 +127,7 @@ func newWorkFixture(t *testing.T) *workFixture {
 		queue:   memory.NewQueue(),
 		inputs:  dispatch.NewMemoryContent(),
 		content: &failingContent{Content: dispatch.NewMemoryContent()},
+		cache:   docinfer.NewMemoryCache(),
 		group:   messaging.Worker{Name: "work", MaxDeliver: 5, AckWait: time.Second, DeadLetter: "bunrei.work.dead"},
 	}
 	f.root = jobs.New(f.broker, jobs.Options{})
@@ -171,7 +173,7 @@ func (f *workFixture) newPipeline(t *testing.T) *docinfer.Pipeline {
 		Embeddings: docinfer.Embeddings{Client: c, Model: "embedding-model", Served: "org/embedding-1"},
 		Chunker:    chunk.Splitter{Bound: 1000, Runes: 1000, Count: runes, Model: "org/embedding-1"},
 		Dimensions: 2,
-		Cache:      docinfer.NewMemoryCache(),
+		Cache:      f.cache,
 		Bounds:     bounds,
 		Pending:    16,
 		EmbedBatch: 1,
@@ -305,16 +307,15 @@ func (f *workFixture) awaitCheckpoint(ctx context.Context, id string, after uint
 	}
 }
 
-func (f *workFixture) awaitEmbedded(ctx context.Context, texts ...string) {
+func (f *workFixture) awaitCached(ctx context.Context, texts ...string) {
+	keys := make([]string, len(texts))
+	for i, text := range texts {
+		keys[i] = docinfer.Key(f.pipeline.Profile().Embeddings, hash(text))
+	}
 	deadline := time.Now().Add(failsafe)
 	for ctx.Err() == nil && time.Now().Before(deadline) {
-		done := map[string]bool{}
-		for _, e := range f.embeddings() {
-			if e.ok {
-				done[e.text] = true
-			}
-		}
-		if !slices.ContainsFunc(texts, func(text string) bool { return !done[text] }) {
+		held, err := f.cache.Get(ctx, keys...)
+		if err == nil && !slices.ContainsFunc(held, func(v []byte) bool { return v == nil }) {
 			return
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -473,7 +474,7 @@ func TestWorker_ARedeliveryResumesFromTheLastCheckpointReplayingTheCache(t *test
 			return nil
 		}
 		f.awaitCheckpoint(ctx, id, 4)
-		f.awaitEmbedded(ctx, "message 6")
+		f.awaitCached(ctx, "message 6")
 		failed.Store(true)
 		return aitest.ErrorReply{Status: http.StatusServiceUnavailable, Message: "busy"}
 	}
@@ -530,7 +531,7 @@ func TestWorker_AJobWithADocumentExtractRestartsFromTheBeginning(t *testing.T) {
 		if text != "message 3" || failed.Load() {
 			return nil
 		}
-		f.awaitEmbedded(ctx, "message 1", "message 2")
+		f.awaitCached(ctx, "message 1", "message 2")
 		failed.Store(true)
 		return aitest.ErrorReply{Status: http.StatusServiceUnavailable, Message: "busy"}
 	}
@@ -975,5 +976,305 @@ func TestWorker_AFollowThatEndsOnItsOwnLeavesTheRunGoing(t *testing.T) {
 			}
 			noLeak(t, j)
 		})
+	}
+}
+
+const deadSubject = "bunrei.work.dead"
+
+func deadLettered(ctx context.Context, attempts int, lastErr string) context.Context {
+	return messaging.WithDeadLetter(ctx, messaging.DeadLetter{Attempts: attempts, Errored: lastErr != "", Err: lastErr})
+}
+
+func failedOf(t *testing.T, es []event.Event) event.Event {
+	t.Helper()
+	failed := ofType(es, jobs.TypeFailed)
+	if len(failed) != 1 || es[len(es)-1].Type != jobs.TypeFailed {
+		t.Fatalf("events = %v, want failed appended last, once", types(es))
+	}
+	return failed[0]
+}
+
+func TestDeadLetters_FailsTheJobCausedByItsLastStarted(t *testing.T) {
+	f := newWorkFixture(t)
+	id := f.submit(t, served, messages(1), nil, true)
+	mustAppend(t, f.root, id, started(t, 1))
+	mustAppend(t, f.root, id, event.Event{Type: jobs.TypeAttemptFailed, Data: data(t, client.AttemptFailed{Attempt: 1, Error: "busy"})})
+	last := mustAppend(t, f.root, id, started(t, 2))
+
+	err := jobs.NewDeadLetters(f.root).Handle(deadLettered(t.Context(), 2, "embeddings: timeout"), jobs.Work{Job: id})
+	if err != nil {
+		t.Fatalf("Handle = %v, want the dead letter acknowledged", err)
+	}
+	failed := failedOf(t, f.journal(t, id))
+	causedBy(t, failed, last.Event.ID)
+	if d := decodeData[client.Failed](t, failed); d.Attempt != 2 || d.Error != "embeddings: timeout" {
+		t.Errorf("failed = %+v, want attempt 2 with the dead letter's last error", d)
+	}
+	got, err := f.root.Get(t.Context(), id)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.State != client.StateFailed || got.Error != "embeddings: timeout" {
+		t.Errorf("GetJob = %s, %q; want failed with the last error", got.State, got.Error)
+	}
+}
+
+func TestDeadLetters_AJobThatNeverStartedFailsWithNoCausation(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		lastErr string
+		want    string
+	}{
+		{"an errored last attempt", "the replica doesn't serve the job's profile", "the replica doesn't serve the job's profile"},
+		{"a last attempt with no outcome", "", "the job's last attempt ended with no outcome"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newWorkFixture(t)
+			id := f.submit(t, "other@1", messages(1), nil, true)
+
+			if err := jobs.NewDeadLetters(f.root).Handle(deadLettered(t.Context(), 5, tc.lastErr), jobs.Work{Job: id}); err != nil {
+				t.Fatalf("Handle = %v, want the dead letter acknowledged", err)
+			}
+			failed := failedOf(t, f.journal(t, id))
+			if cause, ok := failed.Extensions[jobs.ExtCausation]; ok {
+				t.Errorf("failed causationid = %q, want none", cause)
+			}
+			if d := decodeData[client.Failed](t, failed); d.Attempt != 5 || d.Error != tc.want {
+				t.Errorf("failed = %+v, want attempt 5 with %q", d, tc.want)
+			}
+		})
+	}
+}
+
+func TestDeadLetters_AnEndedJobIsAcknowledgedAndNothingAppended(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		end  func(t *testing.T, root *jobs.Service, id string)
+	}{
+		{"completed", func(t *testing.T, root *jobs.Service, id string) {
+			mustAppend(t, root, id, started(t, 1))
+			mustAppend(t, root, id, event.Event{Type: jobs.TypeCompleted, Data: data(t, client.Manifest{})})
+		}},
+		{"failed", func(t *testing.T, root *jobs.Service, id string) {
+			mustAppend(t, root, id, event.Event{Type: jobs.TypeFailed, Data: data(t, client.Failed{Attempt: 5, Error: "busy"})})
+		}},
+		{"cancelled", func(t *testing.T, root *jobs.Service, id string) {
+			if err := root.Cancel(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newWorkFixture(t)
+			id := f.submit(t, served, messages(1), nil, true)
+			tc.end(t, f.root, id)
+			before := f.journal(t, id)
+
+			if err := jobs.NewDeadLetters(f.root).Handle(deadLettered(t.Context(), 5, "busy"), jobs.Work{Job: id}); err != nil {
+				t.Errorf("Handle = %v, want the dead letter acknowledged", err)
+			}
+			if after := f.journal(t, id); len(after) != len(before) {
+				t.Errorf("events = %v, want the %d before the dead letter alone", types(after), len(before))
+			}
+		})
+	}
+}
+
+func TestDeadLetters_ARefusedAppendReDecidesFromTheStoredJob(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		landed func(t *testing.T) event.Event
+		failed bool
+	}{
+		{"a newer started", func(t *testing.T) event.Event { return started(t, 2) }, true},
+		{"completed", func(t *testing.T) event.Event {
+			return event.Event{Type: jobs.TypeCompleted, Data: data(t, client.Manifest{})}
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, j := newFencingFixture(t, followLive)
+			id := f.submit(t, served, messages(1), nil, true)
+			mustAppend(t, f.root, id, started(t, 1))
+			other := jobs.New(f.broker, jobs.Options{})
+			var landed event.Event
+			var once sync.Once
+			j.inject = func(e event.Event) {
+				if e.Type != jobs.TypeFailed {
+					return
+				}
+				once.Do(func() { landed = mustAppend(t, other, id, tc.landed(t)).Event })
+			}
+
+			if err := jobs.NewDeadLetters(f.root).Handle(deadLettered(t.Context(), 1, "busy"), jobs.Work{Job: id}); err != nil {
+				t.Fatalf("Handle = %v, want the dead letter acknowledged", err)
+			}
+			rest := following(f.journal(t, id), landed.ID)
+			if !tc.failed {
+				if len(rest) != 0 {
+					t.Errorf("events after completed = %v, want none", types(rest))
+				}
+				return
+			}
+			if len(rest) != 1 || rest[0].Type != jobs.TypeFailed {
+				t.Fatalf("events after the newer started = %v, want failed alone", types(rest))
+			}
+			causedBy(t, rest[0], landed.ID)
+		})
+	}
+}
+
+type brokenJournal struct {
+	*memory.Broker
+	appends atomic.Int32
+}
+
+func (j *brokenJournal) Append(context.Context, string, uint64, event.Event) (uint64, error) {
+	j.appends.Add(1)
+	return 0, errors.New("the stream is unreachable")
+}
+
+func TestDeadLetters_RefusesAsPermanentOrReturnsAsTransient(t *testing.T) {
+	f := newWorkFixture(t)
+	id := f.submit(t, served, messages(1), nil, true)
+	d := jobs.NewDeadLetters(f.root)
+
+	for name, work := range map[string]jobs.Work{"no events": {Job: jobID()}, "no UUID": {Job: "not-a-uuid"}} {
+		if err := d.Handle(deadLettered(t.Context(), 5, "busy"), work); !event.IsPermanent(err) {
+			t.Errorf("Handle of a job with %s = %v, want a permanent error", name, err)
+		}
+	}
+	if err := d.Handle(t.Context(), jobs.Work{Job: id}); !event.IsPermanent(err) {
+		t.Errorf("Handle with no dead letter = %v, want a permanent error", err)
+	}
+
+	broken := &brokenJournal{Broker: f.broker}
+	err := jobs.NewDeadLetters(jobs.New(broken, jobs.Options{})).Handle(deadLettered(t.Context(), 5, "busy"), jobs.Work{Job: id})
+	if err == nil || event.IsPermanent(err) {
+		t.Errorf("Handle over an unreachable stream = %v, want a transient error", err)
+	}
+	if broken.appends.Load() == 0 {
+		t.Error("Handle never tried the append")
+	}
+	if es := f.journal(t, id); len(ofType(es, jobs.TypeFailed)) != 0 {
+		t.Errorf("events = %v, want no failed", types(es))
+	}
+}
+
+func (f *workFixture) deadLetter(t *testing.T, w *jobs.Worker, d *jobs.DeadLetters) ([]outcome, error) {
+	t.Helper()
+	dead := messaging.Worker{Name: "work-dead", Subject: deadSubject, MaxDeliver: 10, AckWait: time.Second, DeadLetter: deadSubject + ".parked"}
+	ctx, cancel := context.WithCancel(t.Context())
+	var mu sync.Mutex
+	var out []outcome
+	settled := make(chan error, 1)
+	var running sync.WaitGroup
+	for _, group := range []messaging.Worker{f.group, dead} {
+		src, err := f.queue.Subscribe(group, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		running.Go(func() {
+			_ = src.Receive(ctx, func(hctx context.Context, e event.Event) error {
+				var work jobs.Work
+				if err := json.Unmarshal(e.Data, &work); err != nil {
+					return event.Permanent(err)
+				}
+				if group.Subject == dead.Subject {
+					err := d.Handle(hctx, work)
+					settled <- err
+					return err
+				}
+				o := outcome{attempt: messaging.Attempt(hctx)}
+				o.err = w.Handle(hctx, work)
+				mu.Lock()
+				out = append(out, o)
+				mu.Unlock()
+				return o.err
+			})
+		})
+	}
+	var err error
+	select {
+	case err = <-settled:
+	case <-time.After(failsafe):
+		t.Fatalf("no dead letter settled within %s", failsafe)
+	}
+	cancel()
+	running.Wait()
+	return out, err
+}
+
+func TestDeadLetters_APermanentlyFailingJobReachesFailedCausedByItsStarted(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		refuse bool
+		stage  bool
+	}{
+		{"a 404 from the gateway", true, true},
+		{"a missing staged input", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newWorkFixture(t)
+			if tc.refuse {
+				f.refuse = func(context.Context, string) aitest.Reply {
+					return aitest.ErrorReply{Status: http.StatusNotFound, Message: "no such model"}
+				}
+			}
+			id := f.submit(t, served, messages(1), nil, tc.stage)
+
+			out, err := f.deadLetter(t, f.worker(t), jobs.NewDeadLetters(f.root))
+			if len(out) != 1 || !event.IsPermanent(out[0].err) {
+				t.Fatalf("outcomes = %+v, want one permanent error", out)
+			}
+			if err != nil {
+				t.Fatalf("Handle = %v, want the dead letter acknowledged", err)
+			}
+
+			got, err := f.root.Get(t.Context(), id)
+			if err != nil {
+				t.Fatalf("Get: %v", err)
+			}
+			if got.State != client.StateFailed || got.Error != out[0].err.Error() {
+				t.Errorf("GetJob = %s, %q; want failed with %q", got.State, got.Error, out[0].err)
+			}
+			es := f.journal(t, id)
+			failed := failedOf(t, es)
+			causedBy(t, failed, ofType(es, jobs.TypeStarted)[0].ID)
+			if d := decodeData[client.Failed](t, failed); d.Attempt != 1 {
+				t.Errorf("failed attempt = %d, want 1", d.Attempt)
+			}
+		})
+	}
+}
+
+func TestDeadLetters_AJobWhoseProfileWasNeverServedReachesFailedWithNoCausation(t *testing.T) {
+	f := newWorkFixture(t)
+	f.group.MaxDeliver = 2
+	id := f.submit(t, "other@1", messages(1), nil, true)
+
+	out, err := f.deadLetter(t, f.worker(t), jobs.NewDeadLetters(f.root))
+	if len(out) != 2 || !errors.Is(out[1].err, jobs.ErrUnserved) {
+		t.Fatalf("outcomes = %+v, want ErrUnserved on both deliveries", out)
+	}
+	if err != nil {
+		t.Fatalf("Handle = %v, want the dead letter acknowledged", err)
+	}
+
+	got, err := f.root.Get(t.Context(), id)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.State != client.StateFailed {
+		t.Errorf("GetJob state = %s, want failed", got.State)
+	}
+	es := f.journal(t, id)
+	if want := []string{jobs.TypeQueued, jobs.TypeFailed}; !slices.Equal(types(es), want) {
+		t.Fatalf("events = %v, want %v", types(es), want)
+	}
+	if cause, ok := es[1].Extensions[jobs.ExtCausation]; ok {
+		t.Errorf("failed causationid = %q, want none", cause)
+	}
+	if d := decodeData[client.Failed](t, es[1]); d.Attempt != 2 || !strings.Contains(d.Error, jobs.ErrUnserved.Error()) {
+		t.Errorf("failed = %+v, want attempt 2 with ErrUnserved", d)
 	}
 }
