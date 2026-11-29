@@ -89,6 +89,12 @@ depth 16 per dispatch, the bomb rule at 1000 × 1 GiB, 100,000 archive entries, 
 release, the PDF text layer read, 64M pixels a page, 2048-pixel video frames, and ImageMagick's
 256M pixels, 1 GiB of memory, 2 GiB of map, and 8 GiB of disk.
 
+Bunrei runs every tool through docproc's exec runner, soffice included, never in a container.
+`soffice_memory` is Bunrei's own key beside docproc's: soffice's memory bound in whole bytes, in
+place of `tool_memory`, which bounds every other tool. It is required, a whole number of zero or
+more, zero no bound, as `tool_memory` is. `config.json` sets 8 GiB: soffice fails under a 4 GiB
+bound.
+
 Each layer's block merges onto the one beneath it key by key, so an overlay or secrets file sets
 only the keys it changes, and a key set to `null` is unset. `BUNREI_DOCPROC_<KEY>`, the key
 upper-cased, overrides each key: its value is read as JSON, or as a JSON string when it isn't
@@ -112,7 +118,9 @@ refuses 0 for `concurrency`, `pdf_dpi`, or `output_writes`.
   creates, and each integration test instance names its own temporary directory.
 - `exclude` lists docproc routes the replica builds no stage for, empty by default; startup
   refuses a name that isn't one of docproc's routes. `BUNREI_JOBS_EXCLUDE` separates them with
-  commas.
+  commas. Every route not excluded is required: startup refuses a route whose tools the host
+  lacks, naming each such route with the reason its stage row gives. `text` needs no tool; every
+  other route needs one.
 - `index_lease` (2m) and `index_flush` (256) are docproc's PostgreSQL index's claim lease and how
   many log items a claim buffers before it writes them.
 - `work_worker` sets the work queue's worker group: `max_deliver` (5), the attempts on one job;

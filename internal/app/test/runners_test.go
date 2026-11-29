@@ -149,6 +149,12 @@ func TestRunners_StartComposesTheJobsConfiguration(t *testing.T) {
 	if got, want := built[0].Timeout, cfg.Docproc.Run.Stages.Timeout; got != want {
 		t.Errorf("Timeout = %s, want the docproc block's %s", got, want)
 	}
+	if !built[0].LibreOfficeExec {
+		t.Error("LibreOfficeExec = false, want soffice run through the exec runner")
+	}
+	if got := built[0].LibreOfficeMemory; got != 8<<30 {
+		t.Errorf("LibreOfficeMemory = %d, want the docproc block's soffice_memory, 8 GiB", got)
+	}
 	if _, err := os.Stat(leftover); !os.IsNotExist(err) {
 		t.Errorf("Stat of a file left in work_dir = %v, want it removed at Start", err)
 	}

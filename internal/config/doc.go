@@ -53,10 +53,12 @@
 //     Finalize decodes and validates with docinfer's profile package. Root
 //     Finalize checks that each endpoint a profile names is a gateway alias.
 //   - [DocprocConfig] is docproc's run settings, one flat object of
-//     docproc's settings package's keys, merged key by key across the layers
-//     and overridden key by key from <PREFIX>_DOCPROC_<KEY>; its Finalize
-//     decodes them with settings.Decode, naming each refused value's key or
-//     variable, and assembles them into a settings.Run.
+//     docproc's settings package's keys and Bunrei's soffice_memory, merged
+//     key by key across the layers and overridden key by key from
+//     <PREFIX>_DOCPROC_<KEY>; its Finalize decodes them with settings.Decode,
+//     soffice_memory apart, naming each refused value's key or variable, and
+//     assembles them into a settings.Run whose stage options carry
+//     soffice_memory as LibreOfficeMemory.
 //   - [JobsConfig] is the jobs policy, with its own Merge and Finalize: the
 //     replica's workers, the checkpoint interval, the required work_dir, the
 //     excluded docproc routes, docproc's PostgreSQL index's lease and flush,

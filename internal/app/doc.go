@@ -122,13 +122,15 @@
 // docproc/postgres's Index on the sql with the jobs block's index_lease
 // and index_flush. Its Start, after the pipelines', empties work_dir's
 // contents, never the directory; builds the stages from the docproc
-// block's assembled run settings with the jobs block's excluded routes and
-// an empty tool Env; logs the stage table, a "docproc tool" record per
-// tool and a "docproc stage" record per route; opens the index; builds the
-// dispatcher on work_dir under the run settings' limits, release bound,
-// and content writes; and builds one runner per pipeline with the jobs
-// block's checkpoint_every. It requires no route: a route whose tools are
-// missing has no processor. Each profile's runner is its current one: a
+// block's assembled run settings with the jobs block's excluded routes, an
+// empty tool Env, and soffice run through the exec runner under the
+// block's soffice_memory; logs the stage table, a "docproc tool" record
+// per tool and a "docproc stage" record per route; refuses to start while
+// a route the jobs block doesn't exclude is missing, naming each with its
+// row's reason; opens the index; builds the dispatcher on work_dir under
+// the run settings' limits, release bound, and content writes; and builds
+// one runner per pipeline with the jobs block's checkpoint_every. Each
+// profile's runner is its current one: a
 // resolution whose prompts differ from it builds the profile's pipeline
 // over them, from the pipelines' resolved models, and a runner on the same
 // dispatcher, which replace it for later resolutions, while an attempt

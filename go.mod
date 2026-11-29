@@ -52,3 +52,5 @@ require (
 )
 
 replace github.com/JaimeStill/capstone-bunrei/client => ./client
+
+replace github.com/standards-lab/docproc => ../../architecture/docproc

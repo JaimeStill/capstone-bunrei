@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -34,6 +35,18 @@ const (
 	defaultNATSURL          = "nats://127.0.0.1:4227"
 	defaultWorkStream       = "BUNREI_WORK"
 )
+
+// Excluded is every docproc route the harness's service excludes, each a
+// route whose tools the CI host lacks: every route but text, which needs no
+// tool.
+var Excluded = []string{"document", "office", "vision-converted", "vision", "nested", "onenote", "archive", "audio", "video"}
+
+func jobs(workDir string) []string {
+	return []string{
+		"BUNREI_JOBS_WORK_DIR=" + workDir,
+		"BUNREI_JOBS_EXCLUDE=" + strings.Join(Excluded, ","),
+	}
+}
 
 // Token is the consumer key the harness gives every service process as
 // AI_GATEWAY_TOKEN, so a test can check the requests a stand-in gateway
@@ -145,8 +158,8 @@ func Start(t testing.TB, opts Options) *Service {
 }
 
 // Launch runs the service with opts on a reserved loopback port, its jobs'
-// work_dir a temporary directory of the test's own, and returns
-// without waiting, so a test can start several processes at once; Ready
+// work_dir a temporary directory of the test's own and its excluded routes
+// the Excluded, and returns without waiting, so a test can start several processes at once; Ready
 // waits for one. Once the process has stopped, at the test's cleanup, it
 // purges the process's work queue stream, BUNREI_WORK or the one
 // BUNREI_NATS_QUEUE_STREAM in opts.Env names, so no job a test leaves runs
@@ -225,12 +238,12 @@ func environment(opts Options, addr, workDir string) []string {
 	host, port, _ := net.SplitHostPort(addr)
 	env := []string{
 		"BUNREI_ENV=",
-		"BUNREI_JOBS_WORK_DIR=" + workDir,
 		"BUNREI_LOG_LEVEL=debug",
 		"BUNREI_LOG_FORMAT=text",
 		"BUNREI_SERVER_HOST=" + host,
 		"BUNREI_SERVER_PORT=" + port,
 	}
+	env = append(env, jobs(workDir)...)
 	env = append(env, stack()...)
 	env = append(env, gateway(opts.Gateway)...)
 	return append(env, opts.Env...)
@@ -282,8 +295,8 @@ func Database(t testing.TB) *sql.DB {
 // Compose loads the service's configuration as the binary does, from the
 // module root's base file with the harness's variables pointing it at the
 // compose stack, its gateway aliases at a Torii answering the Listing, and
-// its jobs' work_dir at a temporary directory of the test's own, and
-// returns the App described over it, unbuilt, so a test can Build and drive
+// its jobs' work_dir at a temporary directory of the test's own and its
+// excluded routes at the Excluded, and returns the App described over it, unbuilt, so a test can Build and drive
 // a node no route reaches, such as the content store or the job root.
 // It sets the variables and the working directory for the test's duration,
 // so a test that calls it cannot run in parallel, and purges the work
@@ -292,8 +305,7 @@ func Compose(t *testing.T) *app.App {
 	t.Helper()
 	t.Chdir("..")
 	t.Setenv("BUNREI_ENV", "")
-	t.Setenv("BUNREI_JOBS_WORK_DIR", t.TempDir())
-	for _, kv := range append(stack(), gateway(Torii(t, Listing...))...) {
+	for _, kv := range slices.Concat(jobs(t.TempDir()), stack(), gateway(Torii(t, Listing...))) {
 		name, value, _ := strings.Cut(kv, "=")
 		t.Setenv(name, value)
 	}

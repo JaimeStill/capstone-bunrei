@@ -33,10 +33,11 @@ func Minimal() *config.Config {
 	return cfg
 }
 
-// DocprocSettings is docproc's run settings, its settings package's keys as JSON, every required
-// key at cmd/docproc's starting value and the optional keys unset.
+// DocprocSettings is docproc's run settings, its settings package's keys and soffice_memory as
+// JSON, every required key at cmd/docproc's starting value, soffice_memory at the base file's
+// 8 GiB, and the optional keys unset.
 const DocprocSettings = `{
-	"tool_memory": 2147483648, "unit_timeout": "10m", "stream_idle": "2m",
+	"tool_memory": 2147483648, "soffice_memory": 8589934592, "unit_timeout": "10m", "stream_idle": "2m",
 	"max_parts": 100000, "max_bytes": 34359738368, "max_depth": 16,
 	"bomb_ratio": 1000, "bomb_size": 1073741824, "archive_entries": 100000, "claim_release": "10s",
 	"pdf_text": true, "pdf_max_pixels": 64000000, "frame_max_side": 2048,

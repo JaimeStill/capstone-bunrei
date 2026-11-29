@@ -44,6 +44,9 @@ func TestDocproc_FinalizeAssemblesTheRun(t *testing.T) {
 	if run.Release != 10*time.Second {
 		t.Errorf("Release = %s, want 10s", run.Release)
 	}
+	if run.Stages.LibreOfficeMemory != 8<<30 {
+		t.Errorf("LibreOfficeMemory = %d, want soffice_memory's 8 GiB", run.Stages.LibreOfficeMemory)
+	}
 	if run.Stages.Concurrency != 1 || run.Stages.Document.DPI != document.DefaultDPI ||
 		run.Stages.Audio.Limit != audio.DefaultWindowLimit || run.OutputWrites != 1 {
 		t.Errorf("the optional keys, unset, assembled to concurrency %d, DPI %d, audio limit %s, output writes %d; want docproc's defaults",
@@ -78,6 +81,7 @@ func TestDocproc_FinalizeEnvOverrides(t *testing.T) {
 	t.Setenv("SVC_DOCPROC_CONCURRENCY", "4")
 	t.Setenv("SVC_DOCPROC_MAX_DEPTH", "")
 	t.Setenv("BUNREI_DOCPROC_MAX_BYTES", "1")
+	t.Setenv("SVC_DOCPROC_SOFFICE_MEMORY", "4294967296")
 
 	c := docproc(t, configtest.DocprocSettings)
 	if err := c.Finalize("svc"); err != nil {
@@ -91,15 +95,19 @@ func TestDocproc_FinalizeEnvOverrides(t *testing.T) {
 	if run.Limits.Parts != 50 || run.Stages.Document.Text || run.Stages.Concurrency != 4 {
 		t.Errorf("parts %d, text %t, concurrency %d; want 50, false, and 4 from the variables", run.Limits.Parts, run.Stages.Document.Text, run.Stages.Concurrency)
 	}
+	if run.Stages.LibreOfficeMemory != 4<<30 {
+		t.Errorf("LibreOfficeMemory = %d, want 4 GiB from the variable", run.Stages.LibreOfficeMemory)
+	}
 	if run.Limits.Depth != 16 || run.Limits.Bytes != 32<<30 {
 		t.Errorf("depth %d, bytes %d; want the file's, an empty variable and another prefix setting nothing", run.Limits.Depth, run.Limits.Bytes)
 	}
 	want := map[string]string{
-		"unit_timeout": "SVC_DOCPROC_UNIT_TIMEOUT",
-		"stream_idle":  "SVC_DOCPROC_STREAM_IDLE",
-		"max_parts":    "SVC_DOCPROC_MAX_PARTS",
-		"pdf_text":     "SVC_DOCPROC_PDF_TEXT",
-		"concurrency":  "SVC_DOCPROC_CONCURRENCY",
+		"unit_timeout":   "SVC_DOCPROC_UNIT_TIMEOUT",
+		"stream_idle":    "SVC_DOCPROC_STREAM_IDLE",
+		"max_parts":      "SVC_DOCPROC_MAX_PARTS",
+		"pdf_text":       "SVC_DOCPROC_PDF_TEXT",
+		"concurrency":    "SVC_DOCPROC_CONCURRENCY",
+		"soffice_memory": "SVC_DOCPROC_SOFFICE_MEMORY",
 	}
 	if !reflect.DeepEqual(c.Env, want) {
 		t.Errorf("Env = %v, want %v", c.Env, want)
@@ -165,6 +173,22 @@ func TestDocproc_FinalizeNamesTheRefusedSource(t *testing.T) {
 		"a required key unset": {
 			file: `{"magick_disk": null}`,
 			want: "required keys unset: magick_disk",
+		},
+		"soffice_memory unset": {
+			file: `{"soffice_memory": null}`,
+			want: "required key unset: soffice_memory",
+		},
+		"soffice_memory below zero": {
+			file: `{"soffice_memory": -1}`,
+			want: "soffice_memory: -1 is below zero",
+		},
+		"soffice_memory from a variable below zero": {
+			env:  map[string]string{"SVC_DOCPROC_SOFFICE_MEMORY": "-2"},
+			want: "SVC_DOCPROC_SOFFICE_MEMORY: -2 is below zero",
+		},
+		"soffice_memory from a variable of the wrong type": {
+			env:  map[string]string{"SVC_DOCPROC_SOFFICE_MEMORY": "8GiB"},
+			want: "SVC_DOCPROC_SOFFICE_MEMORY: a JSON string isn't a whole number",
 		},
 		"a file key docproc doesn't name": {
 			file: `{"max_pages": 10}`,
