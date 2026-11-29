@@ -146,7 +146,7 @@ tally, and `client/v0.4.0` releases them.
 
 ## Progress
 
-slices 0/6 committed · standards — · spec — · editor —
+slices 1/6 committed · standards — · spec — · editor —
 
 ## Decisions
 
