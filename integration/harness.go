@@ -267,8 +267,9 @@ func Database(t testing.TB) *sql.DB {
 // Compose loads the service's configuration as the binary does, from the
 // module root's base file with the harness's variables pointing it at the
 // compose stack, its gateway aliases at a Torii answering the Listing, and
-// its jobs' work_dir at a temporary directory of the test's own, and returns the App described over it, unbuilt, so a test can Build and
-// drive a node no route reaches, such as the content store or the job root.
+// its jobs' work_dir at a temporary directory of the test's own, and
+// returns the App described over it, unbuilt, so a test can Build and drive
+// a node no route reaches, such as the content store or the job root.
 // It sets the variables and the working directory for the test's duration,
 // so a test that calls it cannot run in parallel, and purges the work
 // queue stream at the test's cleanup, as Launch does.

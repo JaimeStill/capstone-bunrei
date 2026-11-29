@@ -7,8 +7,9 @@
 //     and the services the application is composed on: the logger, the
 //     PostgreSQL pool, the object store, the content and input stores
 //     over it, the JetStream job journal and work queue, go-messaging's
-//     runtime over the job journal, the opener of docinfer's cache, the pipelines of the processing profiles, docproc's
-//     stage builder, the opener of docproc's index, and the job runners;
+//     runtime over the job journal, the opener of docinfer's cache, the
+//     pipelines of the processing profiles, docproc's stage builder, the
+//     opener of docproc's index, and the job runners;
 //   - admin.go: defineAdmin, the administrative services, and their /admin
 //     mount;
 //   - domain.go: defineDomain, the domain services, and their /api mount;
@@ -209,19 +210,19 @@
 // the readiness probe under its node's name, and ends the run on its
 // failure.
 //
-// The sweeper is one reactor: go-database's sweep.Sweeper,
-// its interval and pass budget from the sweep block, over nine reclaimers,
-// each under its own advisory lock: index, docproc's index retention at the
-// block's index_age; outbox and inbox, go-messaging's retention of the
-// published outbox rows and the handled inbox rows at outbox_age and
-// inbox_age; content and input, an expiry.Reclaimer over the storage for
-// each of the objects block's content and input prefixes, at content_age
-// and input_age; uploads, the uploads node's reclaimer of the expired
-// uploads' rows; upload objects, an expiry.Reclaimer over the upload prefix
-// at twice the uploads block's lifetime; submissions, the submissions
-// node's reclaimer of the expired submission records; and completed
-// uploads, its reclaimer of the completed upload records past the uploads
-// block's lifetime. It Uses the sql, the storage, and the uploads and
+// The sweeper is one reactor: go-database's sweep.Sweeper, its interval
+// and pass budget from the sweep block, over nine reclaimers, each under
+// its own advisory lock: index, docproc's index retention at the block's
+// index_age; outbox and inbox, go-messaging's retention of the published
+// outbox rows and the handled inbox rows at outbox_age and inbox_age;
+// content and input, an expiry.Reclaimer over the storage for each of the
+// objects block's content and input prefixes, at content_age and
+// input_age; uploads, the uploads node's reclaimer of the expired uploads'
+// rows; upload objects, an expiry.Reclaimer over the upload prefix at
+// twice the uploads block's lifetime; submissions, the submissions node's
+// reclaimer of the expired submission records; and completed uploads, its
+// reclaimer of the completed upload records past the uploads block's
+// lifetime. It Uses the sql, the storage, and the uploads and
 // submissions nodes and orders itself after the schema, so its first pass
 // finds the migrated tables and a started store.
 //
