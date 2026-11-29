@@ -146,7 +146,9 @@ tally, and `client/v0.4.0` releases them.
 
 ## Progress
 
-slices 1/6 committed · standards — · spec — · editor —
+slices 2/6 committed · standards — · spec — · editor —
+- slice 2: the fence still appends through `Append` (reads from 0), once per fenced attempt; the
+  held fold lacks the events the follow saw.
 
 ## Decisions
 
