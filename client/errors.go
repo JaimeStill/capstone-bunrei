@@ -19,11 +19,16 @@ const ProblemPrefix = "urn:standards-lab:bunrei:problem:"
 const (
 	// ProblemInvalidRequest is a 400: a body that is not the Command's JSON; a Command missing
 	// its ID or profile, with an ID past 255 bytes, or with a media type that is not
-	// type/subtype; a job ID or an upload that is not a UUID; or an output's SHA-256 that is not
-	// 64 lowercase hex digits.
+	// type/subtype; a job ID, an upload, or a prompt override ID that is not a UUID; an output's
+	// SHA-256 that is not 64 lowercase hex digits; a prompt override missing its profile, name,
+	// or instructions, with a name past 255 bytes, or with a stage other than vision and
+	// transcription; a ListPromptOverrides with a malformed parameter, a filter it doesn't take,
+	// or a cursor it didn't issue; or a GetCurrentPrompt of a stage other than vision and
+	// transcription.
 	ProblemInvalidRequest = ProblemPrefix + "invalid-request"
 	// ProblemContentTooLarge is a 413: a document past the small-document limit, which goes
-	// through the upload instead, or a body past the limit's encoded size.
+	// through the upload instead, a body past the limit's encoded size, or a prompt override's
+	// body past 1 MiB.
 	ProblemContentTooLarge = ProblemPrefix + "content-too-large"
 	// ProblemExtractionTooLarge is a 413: extracts that marshal past 256 KiB together.
 	ProblemExtractionTooLarge = ProblemPrefix + "extraction-too-large"
@@ -43,8 +48,18 @@ const (
 	// never completed or completed longer than the upload lifetime ago.
 	ProblemUploadNotFound = ProblemPrefix + "upload-not-found"
 	// ProblemUnknownProfile is a 422: a Submit or CompleteUpload naming a profile Bunrei doesn't
-	// serve, or asking an extract of a profile that has no extraction model.
+	// serve, or asking an extract of a profile that has no extraction model; or a
+	// CreatePromptOverride, UpdatePromptOverride, ActivatePromptOverride, or GetCurrentPrompt
+	// whose profile Bunrei doesn't serve, or whose stage that profile doesn't run.
 	ProblemUnknownProfile = ProblemPrefix + "unknown-profile"
+	// ProblemPromptOverrideNotFound is a 404: a prompt override ID no override holds.
+	ProblemPromptOverrideNotFound = ProblemPrefix + "prompt-override-not-found"
+	// ProblemPromptOverrideUsed is a 409: an UpdatePromptOverride or DeletePromptOverride of an
+	// override an attempt start has resolved, which no longer changes.
+	ProblemPromptOverrideUsed = ProblemPrefix + "prompt-override-used"
+	// ProblemPromptOverrideNameTaken is a 409: a CreatePromptOverride or UpdatePromptOverride
+	// whose name another override of the same profile and stage holds.
+	ProblemPromptOverrideNameTaken = ProblemPrefix + "prompt-override-name-taken"
 )
 
 // Problem is a refusal as the [Client] returns it: the RFC 9457 problem Bunrei answered with.
@@ -83,15 +98,18 @@ func (p *Problem) Is(target error) bool {
 // The sentinels of the problem types, one per Problem constant, each a *Problem with only its
 // type and status, for errors.Is.
 var (
-	ErrInvalidRequest     = &Problem{Type: ProblemInvalidRequest, Status: http.StatusBadRequest}
-	ErrContentTooLarge    = &Problem{Type: ProblemContentTooLarge, Status: http.StatusRequestEntityTooLarge}
-	ErrExtractionTooLarge = &Problem{Type: ProblemExtractionTooLarge, Status: http.StatusRequestEntityTooLarge}
-	ErrSubmitConflict     = &Problem{Type: ProblemSubmitConflict, Status: http.StatusConflict}
-	ErrJobNotFound        = &Problem{Type: ProblemJobNotFound, Status: http.StatusNotFound}
-	ErrJobEnded           = &Problem{Type: ProblemJobEnded, Status: http.StatusConflict}
-	ErrOutputNotFound     = &Problem{Type: ProblemOutputNotFound, Status: http.StatusNotFound}
-	ErrUploadNotFound     = &Problem{Type: ProblemUploadNotFound, Status: http.StatusNotFound}
-	ErrUnknownProfile     = &Problem{Type: ProblemUnknownProfile, Status: http.StatusUnprocessableEntity}
+	ErrInvalidRequest          = &Problem{Type: ProblemInvalidRequest, Status: http.StatusBadRequest}
+	ErrContentTooLarge         = &Problem{Type: ProblemContentTooLarge, Status: http.StatusRequestEntityTooLarge}
+	ErrExtractionTooLarge      = &Problem{Type: ProblemExtractionTooLarge, Status: http.StatusRequestEntityTooLarge}
+	ErrSubmitConflict          = &Problem{Type: ProblemSubmitConflict, Status: http.StatusConflict}
+	ErrJobNotFound             = &Problem{Type: ProblemJobNotFound, Status: http.StatusNotFound}
+	ErrJobEnded                = &Problem{Type: ProblemJobEnded, Status: http.StatusConflict}
+	ErrOutputNotFound          = &Problem{Type: ProblemOutputNotFound, Status: http.StatusNotFound}
+	ErrUploadNotFound          = &Problem{Type: ProblemUploadNotFound, Status: http.StatusNotFound}
+	ErrUnknownProfile          = &Problem{Type: ProblemUnknownProfile, Status: http.StatusUnprocessableEntity}
+	ErrPromptOverrideNotFound  = &Problem{Type: ProblemPromptOverrideNotFound, Status: http.StatusNotFound}
+	ErrPromptOverrideUsed      = &Problem{Type: ProblemPromptOverrideUsed, Status: http.StatusConflict}
+	ErrPromptOverrideNameTaken = &Problem{Type: ProblemPromptOverrideNameTaken, Status: http.StatusConflict}
 )
 
 const (

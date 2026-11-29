@@ -34,3 +34,36 @@ type CompleteUpload struct {
 type Upload struct {
 	ID string `json:"id"`
 }
+
+// CreatePromptOverride is the CreatePromptOverride Command: an override of the profile's
+// instructions for the stage, stored inactive under its name.
+type CreatePromptOverride struct {
+	Profile      string `json:"profile"`      // a versioned processing profile Bunrei serves
+	Stage        Stage  `json:"stage"`        // a stage the profile runs
+	Name         string `json:"name"`         // at most 255 bytes, unique within the profile and stage
+	Instructions string `json:"instructions"` // the instructions, not empty
+}
+
+// UpdatePromptOverride is the UpdatePromptOverride Command: an unused override's profile, stage,
+// name, and instructions, each replacing the override's own. An active override given another
+// profile or stage arrives inactive, and its old profile and stage send their default again.
+type UpdatePromptOverride struct {
+	ID           string `json:"id"`           // the override's ID
+	Profile      string `json:"profile"`      // a versioned processing profile Bunrei serves
+	Stage        Stage  `json:"stage"`        // a stage the profile runs
+	Name         string `json:"name"`         // at most 255 bytes, unique within the profile and stage
+	Instructions string `json:"instructions"` // the instructions, not empty
+}
+
+// ListPromptOverrides is the ListPromptOverrides Query: which page of the overrides, newest
+// first, and the filters they must all match. A zero member doesn't filter or takes the
+// server's default.
+type ListPromptOverrides struct {
+	Profile string // only the overrides of this versioned profile name
+	Stage   Stage  // only the overrides of this stage
+	Active  *bool  // only the active overrides, or only the inactive ones
+	Used    *bool  // only the used overrides, or only the unused ones
+	Page    int    // the 1-based page number; 0 reads the first page, or the Cursor's
+	Size    int    // the overrides per page; 0 takes the server's default size
+	Cursor  string // a previous page's Next, read in place of Page
+}

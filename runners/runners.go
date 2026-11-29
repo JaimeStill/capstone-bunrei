@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 
 	"github.com/standards-lab/docinfer"
 	"github.com/standards-lab/docinfer/job"
@@ -17,6 +18,8 @@ import (
 	"github.com/standards-lab/docproc/route"
 	"github.com/standards-lab/docproc/settings"
 	"github.com/standards-lab/docproc/stages"
+
+	"github.com/JaimeStill/capstone-bunrei/pipelines"
 )
 
 // Index is docproc's index the dispatcher records its work in, closed when the [Set] shuts down.
@@ -26,12 +29,46 @@ type Index interface {
 }
 
 // Pipelines is the lookup of each profile's docinfer pipeline, by its versioned name, that the
-// [Set] builds a runner over.
+// [Set] builds a runner over, and the builder of a profile's pipeline over other prompts.
 type Pipelines interface {
 	// Names returns the versioned name of each profile with a pipeline.
 	Names() []string
 	// Pipeline returns the pipeline of the profile name names, and whether there is one.
 	Pipeline(name string) (*docinfer.Pipeline, bool)
+	// Prompts returns the default prompts of the profile name names, which its pipeline sends,
+	// and whether the profile is configured.
+	Prompts(name string) (pipelines.Prompts, bool)
+	// Build returns a new pipeline of the profile name names that sends prompts, listing no
+	// model.
+	Build(name string, prompts pipelines.Prompts) (*docinfer.Pipeline, error)
+}
+
+// Resolved is a profile's job runner and the resolved docinfer Profile of the pipeline it runs:
+// the two an attempt starts with, taken together so they can't disagree.
+type Resolved struct {
+	Runner  *job.Runner
+	Profile docinfer.Profile
+}
+
+type sent struct {
+	vision        string
+	transcription string
+}
+
+func composed(p pipelines.Prompts) sent {
+	var s sent
+	if p.Vision != nil {
+		s.vision = p.Vision.Compose()
+	}
+	if p.Transcription != nil {
+		s.transcription = p.Transcription.Compose()
+	}
+	return s
+}
+
+type current struct {
+	sent     sent
+	resolved Resolved
 }
 
 // StageBuilder builds docproc's stages under opts, as stages.Build does over the host's tools.
@@ -60,13 +97,17 @@ type Config struct {
 	Logger *slog.Logger
 }
 
-// Set is a replica's job runners, one per profile with a pipeline, over one dispatcher. Its
-// runners are built by [Set.Start]; before it, and after a failed Start, the Set holds none. Once
+// Set is a replica's job runners, one current runner per profile with a pipeline, over one
+// dispatcher. Its runners are built by [Set.Start]; before it, and after a failed Start, the Set
+// holds none. [Set.Resolve] replaces a profile's current runner when its prompts change. Once
 // started, it is safe for concurrent use.
 type Set struct {
-	cfg     Config
-	index   Index
-	runners map[string]*job.Runner
+	cfg        Config
+	index      Index
+	dispatcher *dispatch.Dispatcher
+
+	mu      sync.Mutex
+	current map[string]current
 }
 
 // New returns the Set of cfg, unstarted, its working directory made absolute. It refuses a Dir
@@ -125,15 +166,17 @@ func (s *Set) Start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("runners: index: %w", err)
 	}
-	runners, err := s.build(set, index)
+	d, runners, err := s.build(set, index)
 	if err != nil {
 		return errors.Join(err, index.Close())
 	}
-	s.index, s.runners = index, runners
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.index, s.dispatcher, s.current = index, d, runners
 	return nil
 }
 
-func (s *Set) build(set stages.Set, index Index) (map[string]*job.Runner, error) {
+func (s *Set) build(set stages.Set, index Index) (*dispatch.Dispatcher, map[string]current, error) {
 	run := s.cfg.Run
 	d, err := dispatch.New(dispatch.Config{
 		Stages:  set.Stages,
@@ -146,21 +189,65 @@ func (s *Set) build(set stages.Set, index Index) (map[string]*job.Runner, error)
 		Release: run.Release,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("runners: dispatcher: %w", err)
+		return nil, nil, fmt.Errorf("runners: dispatcher: %w", err)
 	}
-	runners := map[string]*job.Runner{}
+	runners := map[string]current{}
 	for _, name := range s.cfg.Pipelines.Names() {
 		p, ok := s.cfg.Pipelines.Pipeline(name)
 		if !ok {
-			return nil, fmt.Errorf("runners: profile %q has no pipeline", name)
+			return nil, nil, fmt.Errorf("runners: profile %q has no pipeline", name)
 		}
-		r, err := job.New(job.Config{Dispatcher: d, Pipeline: p, CheckpointEvery: s.cfg.CheckpointEvery})
+		prompts, ok := s.cfg.Pipelines.Prompts(name)
+		if !ok {
+			return nil, nil, fmt.Errorf("runners: profile %q has no prompts", name)
+		}
+		r, err := s.runner(d, name, p)
 		if err != nil {
-			return nil, fmt.Errorf("runners: profile %q: %w", name, err)
+			return nil, nil, err
 		}
-		runners[name] = r
+		runners[name] = current{sent: composed(prompts), resolved: r}
 	}
-	return runners, nil
+	return d, runners, nil
+}
+
+func (s *Set) runner(d *dispatch.Dispatcher, name string, p *docinfer.Pipeline) (Resolved, error) {
+	r, err := job.New(job.Config{Dispatcher: d, Pipeline: p, CheckpointEvery: s.cfg.CheckpointEvery})
+	if err != nil {
+		return Resolved{}, fmt.Errorf("runners: profile %q: %w", name, err)
+	}
+	return Resolved{Runner: r, Profile: p.Profile()}, nil
+}
+
+// Resolve returns the runner of the profile name names whose pipeline sends prompts, with that
+// pipeline's resolved docinfer Profile, and whether the Set holds a runner of the profile. When
+// prompts compose, stage by stage, to the text the profile's current runner sends, it returns
+// that runner. Otherwise it builds the profile's pipeline over prompts through the Pipelines'
+// Build, which lists no model, and a runner over it on the Set's one dispatcher, and makes the
+// two the profile's current runner, which later resolutions reuse; a runner an earlier
+// resolution returned is unchanged, so an attempt runs to its end on the runner it started with.
+// Concurrent resolutions of one profile build at most once for the same prompts. A pipeline or
+// runner it can't build leaves the current runner in place.
+func (s *Set) Resolve(name string, prompts pipelines.Prompts) (Resolved, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.current[name]
+	if !ok {
+		return Resolved{}, false, nil
+	}
+	want := composed(prompts)
+	if c.sent == want {
+		return c.resolved, true, nil
+	}
+	p, err := s.cfg.Pipelines.Build(name, prompts)
+	if err != nil {
+		return Resolved{}, true, fmt.Errorf("runners: profile %q: %w", name, err)
+	}
+	r, err := s.runner(s.dispatcher, name, p)
+	if err != nil {
+		return Resolved{}, true, err
+	}
+	s.current[name] = current{sent: want, resolved: r}
+	return r, true, nil
 }
 
 func empty(dir string) error {
@@ -199,16 +286,20 @@ func (s *Set) logTable(set stages.Set) {
 	}
 }
 
-// Runner returns the runner of the profile name names, and whether the Set holds it.
+// Runner returns the current runner of the profile name names, and whether the Set holds it.
 func (s *Set) Runner(name string) (*job.Runner, bool) {
-	r, ok := s.runners[name]
-	return r, ok
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.current[name]
+	return c.resolved.Runner, ok
 }
 
 // Names returns the versioned name of each profile the Set holds a runner of, sorted: none before
 // a successful Start.
 func (s *Set) Names() []string {
-	return slices.Sorted(maps.Keys(s.runners))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Sorted(maps.Keys(s.current))
 }
 
 // Shutdown closes the index Start opened, if it opened one.

@@ -7,8 +7,10 @@ import (
 	"github.com/JaimeStill/capstone-bunrei/domain/jobs"
 	"github.com/JaimeStill/capstone-bunrei/domain/outputs"
 	"github.com/JaimeStill/capstone-bunrei/domain/profiles"
+	"github.com/JaimeStill/capstone-bunrei/domain/prompts"
 	"github.com/JaimeStill/capstone-bunrei/domain/submissions"
 	"github.com/JaimeStill/capstone-bunrei/domain/uploads"
+	"github.com/JaimeStill/capstone-bunrei/runners"
 )
 
 func defineDomain(g *graph.Graph, n *Nodes) {
@@ -17,6 +19,8 @@ func defineDomain(g *graph.Graph, n *Nodes) {
 	n.Uploads = g.Define("uploads", n.newUploads, graph.After(n.Schema))
 	n.Submissions = g.Define("submissions", n.newSubmissions, graph.After(n.Schema))
 	n.Outputs = g.Define("outputs", n.newOutputs, graph.After(n.Schema))
+	n.Prompts = g.Define("prompts", n.newPrompts, graph.After(n.Schema))
+	n.Resolver = g.Define("resolver", n.newResolver, graph.After(n.Schema))
 }
 
 func (n *Nodes) newJobs(s *graph.Scope) (*jobs.Service, error) {
@@ -26,7 +30,7 @@ func (n *Nodes) newJobs(s *graph.Scope) (*jobs.Service, error) {
 }
 
 func (n *Nodes) newProfiles(s *graph.Scope) (*profiles.Service, error) {
-	return profiles.New(s.Use(n.Pipelines)), nil
+	return profiles.New(s.Use(n.Pipelines), s.Use(n.Resolver)), nil
 }
 
 func (n *Nodes) newUploads(s *graph.Scope) (*uploads.Service, error) {
@@ -44,6 +48,14 @@ func (n *Nodes) newOutputs(s *graph.Scope) (*outputs.Service, error) {
 	return outputs.New(s.Use(n.Content)), nil
 }
 
+func (n *Nodes) newPrompts(s *graph.Scope) (*prompts.Service, error) {
+	return prompts.New(s.Use(n.SQL), s.Use(n.Pipelines)), nil
+}
+
+func (n *Nodes) newResolver(s *graph.Scope) (*runners.Resolver, error) {
+	return runners.NewResolver(s.Use(n.Runners), s.Use(n.Prompts)), nil
+}
+
 func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 	cfg, logger := s.Use(n.Config), s.Use(n.Logger)
 	api := web.NewGroup("/api")
@@ -55,5 +67,9 @@ func mountAPI(s *graph.Scope, n *Nodes) *web.Group {
 	api.Mount(uploads.Routes(s.Use(n.Uploads), submit.Complete, cfg.Server.Transfer(*cfg.Uploads.ChunkSize),
 		cfg.Uploads.Lifetime.Duration(), logger))
 	api.Mount(submissions.UploadRoutes(submit, cfg.Server.Transfer, logger))
+	reads := cfg.Reads.Limits()
+	reads.Cursor = true
+	api.Mount(prompts.Routes(s.Use(n.Prompts), reads, logger))
+	api.Mount(prompts.ProfileRoutes(s.Use(n.Prompts), logger))
 	return api
 }

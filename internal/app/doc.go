@@ -106,9 +106,11 @@
 // block, and the inference cache node's docinfer cache over the sql. Start
 // opens the cache, resolves every profile's served models, and builds each
 // pipeline, so a profile that can't resolve fails the startup, naming the
-// profile and the capability; the node joins no readiness check. The
-// profiles node Uses it, so it sits in a layer below the server, and no
-// request is taken before every pipeline is built.
+// profile and the capability; it keeps the served models it resolved, so a
+// pipeline over other prompts is built without listing them again. The
+// node joins no readiness check. The profiles node Uses it, so it sits in
+// a layer below the server, and no request is taken before every pipeline
+// is built.
 //
 // The runners node is the root-level runners package's Set: each
 // processing profile's docinfer job.Runner, looked up by its versioned
@@ -126,9 +128,13 @@
 // dispatcher on work_dir under the run settings' limits, release bound,
 // and content writes; and builds one runner per pipeline with the jobs
 // block's checkpoint_every. It requires no route: a route whose tools are
-// missing has no processor. Its Shutdown closes the index, and it joins no
-// readiness check. The work workers Use it, so it is built and started
-// below them.
+// missing has no processor. Each profile's runner is its current one: a
+// resolution whose prompts differ from it builds the profile's pipeline
+// over them, from the pipelines' resolved models, and a runner on the same
+// dispatcher, which replace it for later resolutions, while an attempt
+// keeps the runner it started on. Its Shutdown closes the index, and it
+// joins no readiness check. The resolver Uses it, and the work workers and
+// the profiles Use the resolver, so it is built and started below them.
 //
 // An auth client joins as the service grows, its own node, with any order
 // it needs declared on its Define line. A service whose value implements
@@ -164,11 +170,17 @@
 // itself after the work queue and the schema too, so the domain layer
 // starts after all of its infrastructure and after the migrations; every
 // domain node orders itself after the schema. The submissions node Uses it.
-// The profiles node is domain/profiles's Service, ListProfiles and the
-// lookup of one profile, over the pipelines; it mounts /api/profiles, and
-// the submissions node Uses it to refuse a profile Bunrei doesn't serve.
-// The uploads node is domain/uploads's Service, go-web-sdk's upload.Store
-// over the sql and the storage, its chunks under the objects block's upload
+// The resolver node is the runners package's Resolver over the runners and
+// the prompts node, the resolution an attempt start and ListProfiles share:
+// the prompts a profile sends now, its active overrides' instructions in
+// place of the defaults, and the runner whose pipeline sends them, reused
+// when they are the current runner's and rebuilt when not; every replica
+// resolves on its own, at each attempt start. The profiles node is
+// domain/profiles's Service, ListProfiles and the lookup of one profile,
+// over the pipelines and the resolver; it mounts /api/profiles, and the
+// submissions node Uses it to refuse a profile Bunrei doesn't serve. The
+// uploads node is domain/uploads's Service, go-web-sdk's upload.Store over
+// the sql and the storage, its chunks under the objects block's upload
 // prefix; it mounts /api/uploads, go-web-sdk's upload handler, with the
 // server block's Transfer at the uploads block's chunk size and the uploads
 // block's lifetime, each completed upload handed to the submissions node's
@@ -182,15 +194,20 @@
 // /api/jobs/{id}/cancel, CancelJob. The outputs node is domain/outputs's
 // Service, GetOutput, over the content; it mounts /api/outputs/{sha256},
 // handed the server block's Transfer for the write deadline of the content
-// it streams. A package that does own a resource and run belongs in the
-// infrastructure layer, if it is built once at startup, or the reactors
-// layer, if it reacts to an external occurrence for the life of the
-// process. Each domain layer's route group mounts into the /api group, its
-// handler handed, at the construction site, its service, its policy from
-// the config node (cfg.Reads.Limits() for a collection read), and the
-// logger for its error writer (web.NewErrorWriter(logger, ...)); a route
-// that moves a large body is handed the server block's Transfer for its
-// deadlines.
+// it streams. The prompts node is domain/prompts's Service, the prompt
+// overrides' Commands and Queries, over the sql and the pipelines, whose
+// default prompts are the lookup of the profiles an override may name and
+// the stages each runs; it mounts /api/prompt-overrides, handed the reads
+// block's limits, continued by cursor, for ListPromptOverrides, and
+// /api/profiles/{profile}/prompts/{stage}, GetCurrentPrompt. A package that
+// does own a resource and run belongs in the infrastructure layer, if it is
+// built once at startup, or the reactors layer, if it reacts to an external
+// occurrence for the life of the process. Each domain layer's route group
+// mounts into the /api group, its handler handed, at the construction site,
+// its service, its policy from the config node (cfg.Reads.Limits() for a
+// collection read), and the logger for its error writer
+// (web.NewErrorWriter(logger, ...)); a route that moves a large body is
+// handed the server block's Transfer for its deadlines.
 //
 // A reactor runs for the process lifetime, driven by an occurrence (a
 // subscription, an interval, a wake on demand) rather than a caller, the
@@ -232,20 +249,20 @@
 // queue, since a member holds one job at a time. Their value, [Members], is
 // one lifecycle participant over them, starting, draining, and reporting
 // readiness and failure for all of them. Each member runs the jobs node's
-// domain/jobs Worker over the runners, the profiles, and the input, its
-// started events carrying the replica's host name, which os.Hostname gives
-// at the Build. The group's delivery policy is the jobs block's
-// work_worker, and it dead-letters onto the nats_queue block's dead_letter
-// subject. The dead-letter worker is the one member of the "work-dead"
-// group, a reactor the runtime's Work builds over the work queue, taking
-// that dead-letter subject and parking its own dead letters on it plus
-// ".parked", under the jobs block's dead_letter_worker policy; it runs
-// domain/jobs's DeadLetters, ending each dead-lettered job failed. The work
-// workers Use the runners, which Use the pipelines, and the dead-letter
-// worker orders itself after the runners; both order themselves after the
-// schema. So each starts after the schema, the pipelines, and the
-// dispatcher, and drains before them, and no job runs before the stages
-// and the runners are built or after they close.
+// domain/jobs Worker over the resolver and the input, its started events
+// carrying the replica's host name, which os.Hostname gives at the Build.
+// The group's delivery policy is the jobs block's work_worker, and it
+// dead-letters onto the nats_queue block's dead_letter subject. The
+// dead-letter worker is the one member of the "work-dead" group, a reactor
+// the runtime's Work builds over the work queue, taking that dead-letter
+// subject and parking its own dead letters on it plus ".parked", under the
+// jobs block's dead_letter_worker policy; it runs domain/jobs's
+// DeadLetters, ending each dead-lettered job failed. The work workers Use
+// the resolver, which Uses the runners, which Use the pipelines, and the
+// dead-letter worker orders itself after the runners; both order themselves
+// after the schema. So each starts after the schema, the pipelines, and the
+// dispatcher, and drains before them, and no job runs before the stages and
+// the runners are built or after they close.
 //
 // The request edge's readiness is a fresh node, so each Build's starts
 // unbound, ready for the Coordinator that Build's System is handed to. The

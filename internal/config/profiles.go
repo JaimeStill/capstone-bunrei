@@ -25,15 +25,24 @@ type ProfilesConfig []ProfileConfig
 // such as standard@v1; the client settings the profile's go-ai clients are built with, the
 // transcription client's transcription_mode, route or chat, route when unset, and the embeddings'
 // input_types, the embedding model card's input-type conventions, go-ai's EmbeddingProfile's
-// input_types, required, {} declaring none; and settings, docinfer's profile package's Settings as
-// JSON. Finalize decodes Settings into Decoded.
+// input_types, required, {} declaring none; settings, docinfer's profile package's Settings as
+// JSON, whose vision and transcription prompts are each stage's default instructions; and
+// specification, each stage's specification. Finalize decodes Settings into Decoded.
 type ProfileConfig struct {
 	Name              string                              `json:"name"`
 	Version           int                                 `json:"version"`
 	TranscriptionMode ai.TranscriptionMode                `json:"transcription_mode"`
 	InputTypes        map[ai.InputType]ai.InputConvention `json:"input_types"`
 	Settings          json.RawMessage                     `json:"settings"`
+	Specification     SpecificationConfig                 `json:"specification,omitzero"`
 	Decoded           profile.Settings                    `json:"-"`
+}
+
+// SpecificationConfig is a profile's specification for each stage that sends a prompt, the part
+// of the stage's prompt that follows its instructions; empty for a stage leaves it out.
+type SpecificationConfig struct {
+	Vision        string `json:"vision,omitzero"`
+	Transcription string `json:"transcription,omitzero"`
 }
 
 // VersionedName is the name a request names the profile by: its name, an at sign, a v, and its
@@ -49,11 +58,12 @@ func (c *ProfilesConfig) Merge(src ProfilesConfig) {
 	}
 }
 
-// Finalize reads <PREFIX>_PROFILES, which replaces the list whole, and validates each profile:
-// its name and version, its versioned name unique among the profiles, its input_types set, and
-// its settings, which docinfer's profile.Decode decodes and validates, refusing a member Settings
-// doesn't name. An empty prefix composes an empty name, which disables the override. Whether each
-// capability's endpoint is a gateway alias is [Config.Finalize]'s check.
+// Finalize reads <PREFIX>_PROFILES, which replaces the list whole, and validates each profile: its
+// name and version, its versioned name unique among the profiles, its input_types set, and its
+// settings, which docinfer's profile.Decode decodes and validates, refusing a member Settings
+// doesn't name; and its specification, refusing one for a stage its settings don't run. An empty
+// prefix composes an empty name, which disables the override. Whether each capability's endpoint is
+// a gateway alias is [Config.Finalize]'s check.
 func (c *ProfilesConfig) Finalize(envPrefix string) error {
 	if name := libconfig.EnvName(envPrefix, "profiles"); name != "" {
 		if v, ok := os.LookupEnv(name); ok {
@@ -99,6 +109,12 @@ func (p *ProfileConfig) finalize() error {
 		errs = append(errs, fmt.Errorf("settings: %w", err))
 	} else {
 		p.Decoded = s
+		if p.Specification.Vision != "" && s.Vision == nil {
+			errs = append(errs, errors.New("specification: vision: the profile's settings run no vision"))
+		}
+		if p.Specification.Transcription != "" && s.Transcription == nil {
+			errs = append(errs, errors.New("specification: transcription: the profile's settings run no transcription"))
+		}
 	}
 	return errors.Join(errs...)
 }

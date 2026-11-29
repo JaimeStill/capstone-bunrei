@@ -8,6 +8,46 @@ sub-module only; the service at the repository root is not released as a module.
 
 ## [Unreleased]
 
+## [v0.3.0] - 2026-11-29
+
+### Added
+
+- `Stage`, the stage of a profile's pipeline whose instructions a prompt override replaces, and
+  its constants `StageVision` and `StageTranscription`.
+- `PromptOverride`, instructions stored at runtime that replace a profile's default instructions
+  for one stage while the override is active, and `CurrentPrompt`, the prompt a profile sends for
+  a stage now: its active override, if any, the effective instructions, and the specification.
+- The Commands `CreatePromptOverride` and `UpdatePromptOverride`, and `ListPromptOverrides`, the
+  page and filters of the ListPromptOverrides Query.
+- One `Client` method per new Command and Query: `CreatePromptOverride`
+  (`POST /prompt-overrides`), `UpdatePromptOverride` (`PUT /prompt-overrides/{id}`),
+  `DeletePromptOverride` (`DELETE /prompt-overrides/{id}`), `ActivatePromptOverride`
+  (`POST /prompt-overrides/{id}/activate`), `DeactivatePromptOverride`
+  (`POST /prompt-overrides/{id}/deactivate`), `GetPromptOverride` (`GET /prompt-overrides/{id}`),
+  `ListPromptOverrides` (`GET /prompt-overrides`, a page in go-web-sdk's `Page` envelope, newest
+  first), and `GetCurrentPrompt` (`GET /profiles/{profile}/prompts/{stage}`).
+- `ProblemPromptOverrideNotFound`, `urn:standards-lab:bunrei:problem:prompt-override-not-found`, a
+  404 for a prompt override ID no override holds; `ProblemPromptOverrideUsed`,
+  `urn:standards-lab:bunrei:problem:prompt-override-used`, a 409 refusing an
+  `UpdatePromptOverride` or `DeletePromptOverride` of an override an attempt start has resolved;
+  and `ProblemPromptOverrideNameTaken`,
+  `urn:standards-lab:bunrei:problem:prompt-override-name-taken`, a 409 refusing a name another
+  override of the same profile and stage holds; with their sentinels `ErrPromptOverrideNotFound`,
+  `ErrPromptOverrideUsed`, and `ErrPromptOverrideNameTaken`.
+
+### Changed
+
+- `ProblemUnknownProfile` also refuses a `CreatePromptOverride`, `UpdatePromptOverride`,
+  `ActivatePromptOverride`, or `GetCurrentPrompt` whose profile Bunrei doesn't serve, or whose
+  stage that profile doesn't run.
+- `ProblemInvalidRequest` also refuses a prompt override ID that is not a UUID, a prompt override
+  missing its profile, name, or instructions, with a name past 255 bytes, or with a stage other than
+  vision and transcription, a `ListPromptOverrides` with a malformed parameter, a filter it doesn't
+  take, or a cursor it didn't issue, and a `GetCurrentPrompt` of a stage other than vision and
+  transcription.
+- `ProblemContentTooLarge` also refuses a prompt override's body past 1 MiB.
+- The module requires docproc v0.11.0.
+
 ## [v0.2.0] - 2026-11-28
 
 ### Added
@@ -43,6 +83,7 @@ sub-module only; the service at the repository root is not released as a module.
 - Requires `github.com/standards-lab/docinfer` v0.6.0, `github.com/standards-lab/docproc`
   v0.10.0, and `github.com/standards-lab/go-web-sdk` v0.20.0.
 
-[Unreleased]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.2.0...HEAD
+[Unreleased]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.3.0...HEAD
+[v0.3.0]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.2.0...client/v0.3.0
 [v0.2.0]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.1.0...client/v0.2.0
 [v0.1.0]: https://github.com/JaimeStill/capstone-bunrei/releases/tag/client/v0.1.0

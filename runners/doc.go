@@ -10,8 +10,20 @@
 // never the directory itself, since a process that died left its files there; builds docproc's
 // stages from the run settings with the excluded routes and an empty tool Env; logs the stage
 // table, one record per tool and one per route; opens the index; builds the dispatcher; and
-// builds one docinfer job.Runner per pipeline. It requires no route: a route without its tools
-// has no processor, which its stage row says. [Set.Runner] looks a runner up by its profile's
-// versioned name, [Set.Names] lists the names, and [Set.Shutdown] closes the index. The package
-// imports no provider and nothing of the service's composition root.
+// builds one docinfer job.Runner per pipeline, each profile's current runner. It requires no
+// route: a route without its tools has no processor, which its stage row says. [Set.Runner] looks
+// a profile's current runner up by its versioned name, [Set.Names] lists the names, and
+// [Set.Shutdown] closes the index.
+//
+// [Set.Resolve] returns the runner of a profile whose pipeline sends given prompts, with the
+// pipeline's resolved docinfer Profile, as one [Resolved]: the current runner when the prompts
+// compose to its own, and otherwise a pipeline the pipelines build over them from the served
+// models resolved at startup, listing none again, and a runner over it on the one dispatcher,
+// which become the profile's current runner for later resolutions. A runner already returned
+// runs on unchanged. [Resolver], built by [NewResolver] over the Set and the [Overrides] the
+// composition root gives it, reads the prompts a profile sends now and resolves their runner:
+// [Resolver.Attempt] for an attempt start, marking each active override it resolves used, and
+// [Resolver.Current] for a read, marking nothing. Each replica resolves on its own, at each
+// resolution, with no notification. The package imports no provider and nothing of the
+// service's composition root.
 package runners
