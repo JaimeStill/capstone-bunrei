@@ -504,3 +504,88 @@ func TestPrompts_ResolveMarksTheActiveOverridesUsedOnceAndActiveMarksNothing(t *
 		t.Errorf("Resolve of a profile not served = %v, want ErrUnknownProfile", err)
 	}
 }
+
+func TestPrompts_ResolveDuringAnActivationResolvesAnOverrideActiveBeforeOrAfterIt(t *testing.T) {
+	o := composedPrompts(t)
+	ctx := context.Background()
+	before := o.create(t, client.StageVision, "before")
+	after := o.create(t, client.StageVision, "after")
+	if _, err := o.service.Activate(ctx, before.ID); err != nil {
+		t.Fatalf("Activate: %v", err)
+	}
+
+	swap, err := o.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin the activation: %v", err)
+	}
+	defer func() { _ = swap.Rollback() }()
+	var holder int
+	if err := swap.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&holder); err != nil {
+		t.Fatalf("read the activation's backend: %v", err)
+	}
+	if _, err := swap.ExecContext(ctx, "SELECT id FROM prompt_override WHERE id = $1 FOR UPDATE", after.ID); err != nil {
+		t.Fatalf("lock the override activated: %v", err)
+	}
+	if _, err := swap.ExecContext(ctx,
+		"UPDATE prompt_override SET active = false, updated_at = CURRENT_TIMESTAMP WHERE profile = $1 AND stage = $2 AND active",
+		o.profile, string(client.StageVision)); err != nil {
+		t.Fatalf("deactivate the pair: %v", err)
+	}
+	if _, err := swap.ExecContext(ctx,
+		"UPDATE prompt_override SET active = true, updated_at = CURRENT_TIMESTAMP WHERE id = $1", after.ID); err != nil {
+		t.Fatalf("activate the override: %v", err)
+	}
+
+	type result struct {
+		prompts pipelines.Prompts
+		err     error
+	}
+	done := make(chan result, 1)
+	go func() {
+		p, err := o.service.Resolve(ctx, o.profile)
+		done <- result{p, err}
+	}()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting int
+		if err := o.db.QueryRowContext(ctx,
+			"SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))", holder).Scan(&waiting); err != nil {
+			t.Fatalf("read the backends the activation blocks: %v", err)
+		}
+		if waiting > 0 {
+			break
+		}
+		select {
+		case r := <-done:
+			t.Fatalf("Resolve returned %+v, %v before the activation committed, want it to wait on the activation", r.prompts, r.err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Resolve never waited on the activation")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := swap.Commit(); err != nil {
+		t.Fatalf("commit the activation: %v", err)
+	}
+
+	r := <-done
+	if r.err != nil {
+		t.Fatalf("Resolve: %v", r.err)
+	}
+	ran, idle := before, after
+	switch {
+	case r.prompts.Vision != nil && r.prompts.Vision.Instructions == after.Instructions:
+		ran, idle = after, before
+	case r.prompts.Vision != nil && r.prompts.Vision.Instructions == before.Instructions:
+	default:
+		t.Fatalf("Resolve during the activation = %+v, want the instructions of the override active before or after it, never the default", r.prompts.Vision)
+	}
+	if got := o.get(t, ran.ID); got.Used == nil {
+		t.Errorf("the override Resolve returned, %s, = %+v, want it used", ran.Name, got)
+	}
+	if got := o.get(t, idle.ID); got.Used != nil {
+		t.Errorf("the override Resolve didn't return, %s, = %+v, want it unused", idle.Name, got)
+	}
+}

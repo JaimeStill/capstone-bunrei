@@ -203,9 +203,12 @@ func (s *Service) Current(ctx context.Context, profile string, stage client.Stag
 // Resolve returns the prompts profile, a versioned profile name, sends now, as an attempt start
 // resolves them: each stage the profile runs as its default prompt, the active override's
 // instructions in place of the default instructions when the stage has one, beside the stage's
-// configured specification. In one transaction it reads each stage's active override, its row
-// locked, and marks it used, keeping the time of an override already used; from then on Update
-// and Delete refuse it. It refuses a profile the lookup doesn't serve with ErrUnknownProfile.
+// configured specification. In one repeatable-read transaction it reads each stage's active
+// override, its row locked, and marks it used, keeping the time of an override already used; from
+// then on Update and Delete refuse it. A read that meets a concurrent change to an override it
+// locks fails the transaction, which runs again over the committed change, so the attempt
+// resolves the overrides active before or after an activation, never a state between them. It
+// refuses a profile the lookup doesn't serve with ErrUnknownProfile.
 func (s *Service) Resolve(ctx context.Context, profile string) (pipelines.Prompts, error) {
 	return s.resolve(ctx, profile, s.store.use)
 }

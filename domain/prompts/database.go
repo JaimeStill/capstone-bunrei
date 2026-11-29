@@ -112,6 +112,15 @@ func (s *store) actives(ctx context.Context, profile string, stages []client.Sta
 }
 
 func (s *store) use(ctx context.Context, profile string, stages []client.Stage) (map[client.Stage]row, error) {
+	for {
+		found, err := s.resolveOnce(ctx, profile, stages)
+		if !errors.Is(err, sqlate.ErrSerializationFailure) || ctx.Err() != nil {
+			return found, err
+		}
+	}
+}
+
+func (s *store) resolveOnce(ctx context.Context, profile string, stages []client.Stage) (map[client.Stage]row, error) {
 	return s.db.Transact(ctx, func(tx *sqlate.Tx) (map[client.Stage]row, error) {
 		found := map[client.Stage]row{}
 		for _, stage := range stages {
@@ -130,7 +139,7 @@ func (s *store) use(ctx context.Context, profile string, stages []client.Stage) 
 			found[stage] = r
 		}
 		return found, nil
-	}, nil)
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 }
 
 func (s *store) insert(ctx context.Context, o override) (row, error) {
