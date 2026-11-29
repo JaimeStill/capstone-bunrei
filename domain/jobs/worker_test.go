@@ -1,0 +1,720 @@
+package jobs_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/json/jsontext"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/standards-lab/docinfer"
+	"github.com/standards-lab/docinfer/chunk"
+	"github.com/standards-lab/docinfer/job"
+	"github.com/standards-lab/docinfer/join"
+	"github.com/standards-lab/docproc/dispatch"
+	"github.com/standards-lab/docproc/dispatch/dispatchtest"
+	"github.com/standards-lab/docproc/route"
+	"github.com/standards-lab/go-ai"
+	"github.com/standards-lab/go-ai/aitest"
+	"github.com/standards-lab/go-ai/format/completions"
+	"github.com/standards-lab/go-core/event"
+	"github.com/standards-lab/go-messaging"
+	"github.com/standards-lab/go-messaging/memory"
+
+	"github.com/JaimeStill/capstone-bunrei/client"
+	"github.com/JaimeStill/capstone-bunrei/domain/jobs"
+)
+
+const (
+	served   = "standard@1"
+	replica  = "replica-a"
+	failsafe = 10 * time.Second
+)
+
+var echo = &docinfer.Extract{
+	Name:   "echo",
+	Prompt: "Echo the text.",
+	Schema: jsontext.Value(`{"type":"object","properties":{"text":{"type":"string"}},"required":["text"],"additionalProperties":false}`),
+}
+
+func hash(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:])
+}
+
+func messages(n int) string {
+	lines := make([]string, n)
+	for i := range lines {
+		lines[i] = "message " + strconv.Itoa(i+1)
+	}
+	return strings.Join(lines, "\n")
+}
+
+type runnerSet map[string]*job.Runner
+
+func (r runnerSet) Runner(name string) (*job.Runner, bool) {
+	run, ok := r[name]
+	return run, ok
+}
+
+type profileSet map[string]docinfer.Profile
+
+func (p profileSet) Profile(name string) (docinfer.Profile, bool) {
+	pr, ok := p[name]
+	return pr, ok
+}
+
+type failingContent struct {
+	dispatch.Content
+	fail func(sha string) error
+}
+
+func (c *failingContent) Put(ctx context.Context, sha string, r io.Reader) error {
+	if c.fail != nil {
+		if err := c.fail(sha); err != nil {
+			return err
+		}
+	}
+	return c.Content.Put(ctx, sha, r)
+}
+
+type embedding struct {
+	text string
+	ok   bool
+}
+
+type outcome struct {
+	attempt    int
+	err        error
+	embeddings int
+}
+
+type workFixture struct {
+	broker   *memory.Broker
+	root     *jobs.Service
+	queue    *memory.Queue
+	inputs   *dispatch.MemoryContent
+	content  *failingContent
+	pipeline *docinfer.Pipeline
+	group    messaging.Worker
+
+	refuse func(ctx context.Context, text string) aitest.Reply
+
+	mu    sync.Mutex
+	asked []embedding
+}
+
+func newWorkFixture(t *testing.T) *workFixture {
+	t.Helper()
+	f := &workFixture{
+		broker:  memory.New(),
+		queue:   memory.NewQueue(),
+		inputs:  dispatch.NewMemoryContent(),
+		content: &failingContent{Content: dispatch.NewMemoryContent()},
+		group:   messaging.Worker{Name: "work", MaxDeliver: 5, AckWait: time.Second, DeadLetter: "bunrei.work.dead"},
+	}
+	f.root = jobs.New(f.broker, jobs.Options{})
+	f.pipeline = f.newPipeline(t)
+	return f
+}
+
+func (f *workFixture) newPipeline(t *testing.T) *docinfer.Pipeline {
+	t.Helper()
+	e := aitest.Serve(t, aitest.Routes{
+		Embeddings: func(ctx context.Context, req aitest.EmbeddingRequest) aitest.Reply {
+			for _, text := range req.Input {
+				if f.refuse != nil {
+					if reply := f.refuse(ctx, text); reply != nil {
+						f.record(text, false)
+						return reply
+					}
+				}
+			}
+			vectors := make([][]float32, len(req.Input))
+			for i, text := range req.Input {
+				vectors[i] = []float32{float32(len(text)), float32(strings.Count(text, " "))}
+				f.record(text, true)
+			}
+			return aitest.EmbeddingsReply{Vectors: vectors, PromptTokens: 3 * len(req.Input)}
+		},
+		ChatCompletions: func(_ context.Context, req aitest.ChatRequest) aitest.Reply {
+			text := req.Messages[len(req.Messages)-1].Text
+			return aitest.ChatReply{Chunks: []string{`{"text":` + strconv.Quote(text) + `}`}, PromptTokens: 4, CompletionTokens: 2}
+		},
+	})
+	c, err := ai.New(e.URL(), http.DefaultClient, completions.New(completions.Options{}), ai.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounds, err := docinfer.NewBounds(1, 1, 2, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runes := func(_ context.Context, text string) (int, error) { return utf8.RuneCountInString(text), nil }
+	p, err := docinfer.New(docinfer.Config{
+		Extraction: &docinfer.Extraction{Client: c, Model: "extraction-model", Served: "org/extraction-1", MaxTokens: 100, WindowRunes: 1000},
+		Embeddings: docinfer.Embeddings{Client: c, Model: "embedding-model", Served: "org/embedding-1"},
+		Chunker:    chunk.Splitter{Bound: 1000, Runes: 1000, Count: runes, Model: "org/embedding-1"},
+		Dimensions: 2,
+		Cache:      docinfer.NewMemoryCache(),
+		Bounds:     bounds,
+		Pending:    16,
+		EmbedBatch: 1,
+		BatchBytes: 1,
+		Join:       join.Request{WordsPerSecond: 3},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func (f *workFixture) record(text string, ok bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, embedding{text: text, ok: ok})
+}
+
+func (f *workFixture) embeddings() []embedding {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.asked)
+}
+
+func (f *workFixture) worker(t *testing.T) *jobs.Worker {
+	t.Helper()
+	d, err := dispatch.New(dispatch.Config{
+		Stages:  dispatch.Stages{route.Text: dispatchtest.NewStage(nil)},
+		Index:   dispatch.NewMemoryIndex(0),
+		Content: f.content,
+		Dir:     t.TempDir(),
+		Puts:    2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := job.New(job.Config{Dispatcher: d, Pipeline: f.pipeline, CheckpointEvery: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return jobs.NewWorker(f.root, jobs.WorkerConfig{
+		Runners:  runnerSet{served: r},
+		Profiles: profileSet{served: f.pipeline.Profile()},
+		Inputs:   f.inputs,
+		Worker:   f.group,
+		Replica:  replica,
+	})
+}
+
+func (f *workFixture) submit(t *testing.T, profile, text string, document *docinfer.Extract, stage bool) string {
+	t.Helper()
+	id := jobID()
+	sum := hash(text)
+	if stage {
+		if err := f.inputs.Put(t.Context(), sum, strings.NewReader(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q, err := json.Marshal(client.Queued{
+		Profile: profile, Name: "store.txt", MediaType: "text/plain", Size: int64(len(text)), SHA256: sum, Document: document,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustAppend(t, f.root, id, event.Event{Type: jobs.TypeQueued, Data: q})
+	w, err := json.Marshal(jobs.Work{Job: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.queue.Enqueue(t.Context(), event.Event{
+		ID: id, Source: jobs.Source, Type: jobs.TypeWork, Subject: id, Time: time.Now(),
+		DataContentType: "application/json", Data: w, Extensions: map[string]string{jobs.ExtCorrelation: id},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func (f *workFixture) terminal(o outcome) bool {
+	return o.err == nil || event.IsPermanent(o.err) || o.attempt >= f.group.MaxDeliver
+}
+
+func (f *workFixture) deliver(t *testing.T, w *jobs.Worker, most int) []outcome {
+	t.Helper()
+	src, err := f.queue.Subscribe(f.group, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	settled := make(chan outcome, 16)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		_ = src.Receive(ctx, func(hctx context.Context, e event.Event) error {
+			var work jobs.Work
+			if err := json.Unmarshal(e.Data, &work); err != nil {
+				return event.Permanent(err)
+			}
+			o := outcome{attempt: messaging.Attempt(hctx), embeddings: len(f.embeddings())}
+			o.err = w.Handle(hctx, work)
+			settled <- o
+			return o.err
+		})
+	}()
+	var out []outcome
+	for len(out) < most && (len(out) == 0 || !f.terminal(out[len(out)-1])) {
+		select {
+		case o := <-settled:
+			out = append(out, o)
+		case <-time.After(failsafe):
+			t.Fatalf("no delivery settled within %s, after %d", failsafe, len(out))
+		}
+	}
+	cancel()
+	<-stopped
+	return out
+}
+
+func (f *workFixture) journal(t *testing.T, id string) []event.Event {
+	t.Helper()
+	return events(t, f.broker, id)
+}
+
+func (f *workFixture) awaitCheckpoint(ctx context.Context, id string, after uint64) {
+	deadline := time.Now().Add(failsafe)
+	for ctx.Err() == nil && time.Now().Before(deadline) {
+		if j, _, err := f.root.Load(ctx, id); err == nil && j.Checkpoint >= after {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func (f *workFixture) awaitEmbedded(ctx context.Context, texts ...string) {
+	deadline := time.Now().Add(failsafe)
+	for ctx.Err() == nil && time.Now().Before(deadline) {
+		done := map[string]bool{}
+		for _, e := range f.embeddings() {
+			if e.ok {
+				done[e.text] = true
+			}
+		}
+		if !slices.ContainsFunc(texts, func(text string) bool { return !done[text] }) {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func decodeData[T any](t *testing.T, e event.Event) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal(e.Data, &v); err != nil {
+		t.Fatalf("%s data: %v", e.Type, err)
+	}
+	return v
+}
+
+func ofType(es []event.Event, typ string) []event.Event {
+	var out []event.Event
+	for _, e := range es {
+		if e.Type == typ {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func causedBy(t *testing.T, e event.Event, want string) {
+	t.Helper()
+	if got := e.Extensions[jobs.ExtCausation]; got != want {
+		t.Errorf("%s %s: causationid %q, want %q", e.Type, e.ID, got, want)
+	}
+}
+
+func TestWorker_RunsASubmittedDocumentToCompleted(t *testing.T) {
+	f := newWorkFixture(t)
+	id := f.submit(t, served, messages(3), nil, true)
+
+	out := f.deliver(t, f.worker(t), 1)
+	if out[0].err != nil {
+		t.Fatalf("Handle = %v, want the job acknowledged", out[0].err)
+	}
+	got, err := f.root.Get(t.Context(), id)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.State != client.StateCompleted {
+		t.Fatalf("GetJob state = %s, want completed", got.State)
+	}
+
+	es := f.journal(t, id)
+	if types := types(es); types[0] != jobs.TypeQueued || types[1] != jobs.TypeStarted || types[len(types)-1] != jobs.TypeCompleted {
+		t.Fatalf("events = %v, want queued, started, ..., completed", types)
+	}
+	queuedEvent, startedEvent := es[0], es[1]
+	causedBy(t, startedEvent, queuedEvent.ID)
+	s := decodeData[client.Started](t, startedEvent)
+	want, _ := json.Marshal(f.pipeline.Profile())
+	if gotProfile, _ := json.Marshal(s.Profile); s.Attempt != 1 || s.Replica != replica || !bytes.Equal(gotProfile, want) {
+		t.Errorf("started = attempt %d, replica %q, profile %s; want attempt 1, %q, %s", s.Attempt, s.Replica, gotProfile, replica, want)
+	}
+
+	checkpoints := ofType(es, jobs.TypeCheckpoint)
+	if len(checkpoints) == 0 {
+		t.Fatal("no checkpoint appended")
+	}
+	var last uint64
+	for _, c := range checkpoints {
+		causedBy(t, c, startedEvent.ID)
+		after := decodeData[job.Checkpoint](t, c).After
+		if after <= last || after > 3 {
+			t.Errorf("checkpoint after %d follows %d; want increasing within the 3 messages", after, last)
+		}
+		last = after
+	}
+	for _, e := range es {
+		switch e.Type {
+		case jobs.TypeQueued, jobs.TypeStarted, jobs.TypeCheckpoint, jobs.TypeCompleted:
+		default:
+			t.Errorf("the run appended %s; the worker appends only started, checkpoint, and completed", e.Type)
+		}
+	}
+
+	completed := es[len(es)-1]
+	causedBy(t, completed, startedEvent.ID)
+	m := decodeData[client.Manifest](t, completed)
+	if m.Batches != 0 || m.Chunks != 0 || m.Digest != hash("") {
+		t.Errorf("manifest = %d batches, %d chunks, digest %s; want none counted yet", m.Batches, m.Chunks, m.Digest)
+	}
+	if len(m.Attempts) != 1 || m.Attempts[0].Done == nil {
+		t.Fatalf("manifest attempts = %+v, want one carrying its Done", m.Attempts)
+	}
+	if d := m.Attempts[0].Done; d.Outputs == 0 || d.Parts[dispatch.Prepared] != 1 || d.Counts.Embedded == 0 {
+		t.Errorf("the attempt's Done = %+v, want the input prepared with its outputs embedded", d)
+	}
+	if got.Manifest == nil || got.Manifest.Attempts[0].Done == nil {
+		t.Errorf("GetJob manifest = %+v, want the completed event's", got.Manifest)
+	}
+}
+
+func TestWorker_AnEndedJobIsAcknowledgedAndNothingAppended(t *testing.T) {
+	f := newWorkFixture(t)
+	id := f.submit(t, served, messages(1), nil, true)
+	if err := f.root.Cancel(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	before := len(f.journal(t, id))
+
+	out := f.deliver(t, f.worker(t), 1)
+	if out[0].err != nil {
+		t.Errorf("Handle = %v, want the job acknowledged", out[0].err)
+	}
+	if after := f.journal(t, id); len(after) != before {
+		t.Errorf("events = %v, want the %d before the delivery alone", types(after), before)
+	}
+}
+
+func TestWorker_ACancelRequestedJobIsCancelledWithoutStarting(t *testing.T) {
+	f := newWorkFixture(t)
+	id := f.submit(t, served, messages(1), nil, true)
+	mustAppend(t, f.root, id, started(t, 1))
+	if err := f.root.Cancel(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+
+	out := f.deliver(t, f.worker(t), 1)
+	if out[0].err != nil {
+		t.Errorf("Handle = %v, want the job acknowledged", out[0].err)
+	}
+	es := f.journal(t, id)
+	want := []string{jobs.TypeQueued, jobs.TypeStarted, jobs.TypeCancelRequested, jobs.TypeCancelled}
+	if !slices.Equal(types(es), want) {
+		t.Fatalf("events = %v, want %v", types(es), want)
+	}
+	causedBy(t, es[3], es[2].ID)
+}
+
+func TestWorker_AnUnservedProfileFailsTheAttemptAsTransientAppendingNothing(t *testing.T) {
+	f := newWorkFixture(t)
+	id := f.submit(t, "other@1", messages(1), nil, true)
+
+	out := f.deliver(t, f.worker(t), 1)
+	err := out[0].err
+	if !errors.Is(err, jobs.ErrUnserved) || event.IsPermanent(err) {
+		t.Errorf("Handle = %v, want a transient ErrUnserved", err)
+	}
+	if es := f.journal(t, id); !slices.Equal(types(es), []string{jobs.TypeQueued}) {
+		t.Errorf("events = %v, want queued alone", types(es))
+	}
+}
+
+func TestWorker_ARedeliveryResumesFromTheLastCheckpointReplayingTheCache(t *testing.T) {
+	f := newWorkFixture(t)
+	var id string
+	var failed atomic.Bool
+	f.refuse = func(ctx context.Context, text string) aitest.Reply {
+		if text != "message 5" || failed.Load() {
+			return nil
+		}
+		f.awaitCheckpoint(ctx, id, 4)
+		f.awaitEmbedded(ctx, "message 6")
+		failed.Store(true)
+		return aitest.ErrorReply{Status: http.StatusServiceUnavailable, Message: "busy"}
+	}
+	id = f.submit(t, served, messages(6), nil, true)
+
+	out := f.deliver(t, f.worker(t), 5)
+	if len(out) != 2 || out[0].err == nil || out[1].err != nil {
+		t.Fatalf("outcomes = %+v, want a failed attempt, then a completed one", out)
+	}
+	es := f.journal(t, id)
+	starts := ofType(es, jobs.TypeStarted)
+	if len(starts) != 2 {
+		t.Fatalf("events = %v, want two attempts", types(es))
+	}
+	var resumed uint64
+	for _, e := range es {
+		if e.Type == jobs.TypeStarted && e.ID == starts[1].ID {
+			break
+		}
+		if e.Type == jobs.TypeCheckpoint {
+			resumed = decodeData[job.Checkpoint](t, e).After
+		}
+	}
+	if resumed != 4 {
+		t.Fatalf("the first attempt's last checkpoint is after %d, want 4", resumed)
+	}
+
+	if !slices.Contains(f.embeddings()[:out[1].embeddings], embedding{text: "message 6", ok: true}) {
+		t.Fatal("the first attempt never embedded message 6")
+	}
+	for _, e := range f.embeddings()[out[1].embeddings:] {
+		if e.text == "message 6" {
+			t.Error("the redelivery embedded message 6 again; want it replayed from the cache")
+		}
+	}
+	if got := es[len(es)-1]; got.Type != jobs.TypeCompleted {
+		t.Fatalf("the last event is %s, want completed", got.Type)
+	} else {
+		causedBy(t, got, starts[1].ID)
+		m := decodeData[client.Manifest](t, got)
+		if len(m.Attempts) != 2 || m.Attempts[0].Done != nil || m.Attempts[1].Done == nil {
+			t.Fatalf("manifest attempts = %+v, want the second alone carrying a Done", m.Attempts)
+		}
+		if outputs := m.Attempts[1].Done.Outputs; outputs != 2 {
+			t.Errorf("the redelivery read %d outputs, want messages 5 and 6 alone, resumed after message 4", outputs)
+		}
+	}
+}
+
+func TestWorker_AJobWithADocumentExtractRestartsFromTheBeginning(t *testing.T) {
+	f := newWorkFixture(t)
+	var failed atomic.Bool
+	f.refuse = func(ctx context.Context, text string) aitest.Reply {
+		if text != "message 3" || failed.Load() {
+			return nil
+		}
+		f.awaitEmbedded(ctx, "message 1", "message 2")
+		failed.Store(true)
+		return aitest.ErrorReply{Status: http.StatusServiceUnavailable, Message: "busy"}
+	}
+	id := f.submit(t, served, messages(3), echo, true)
+
+	out := f.deliver(t, f.worker(t), 5)
+	if len(out) != 2 || out[0].err == nil || out[1].err != nil {
+		t.Fatalf("outcomes = %+v, want a failed attempt, then a completed one", out)
+	}
+	es := f.journal(t, id)
+	if cps := ofType(es, jobs.TypeCheckpoint); len(cps) != 0 {
+		t.Errorf("%d checkpoints appended; a run with a document extract yields none", len(cps))
+	}
+	first := f.embeddings()[:out[1].embeddings]
+	if !slices.Contains(first, embedding{text: "message 1", ok: true}) || !slices.Contains(first, embedding{text: "message 2", ok: true}) {
+		t.Fatal("the first attempt never embedded messages 1 and 2")
+	}
+	for _, e := range f.embeddings()[out[1].embeddings:] {
+		if e.text == "message 1" || e.text == "message 2" {
+			t.Errorf("the redelivery embedded %q again; want it replayed from the cache", e.text)
+		}
+	}
+	completed := es[len(es)-1]
+	if completed.Type != jobs.TypeCompleted {
+		t.Fatalf("the last event is %s, want completed", completed.Type)
+	}
+	m := decodeData[client.Manifest](t, completed)
+	if d := m.Attempts[len(m.Attempts)-1].Done; d == nil || d.Outputs != 4 {
+		t.Errorf("the redelivery's Done = %+v, want the lines output and all 3 messages, read from the beginning", d)
+	}
+}
+
+func TestWorker_FinalComesFromTheWorkersLastDelivery(t *testing.T) {
+	f := newWorkFixture(t)
+	f.group.MaxDeliver = 2
+	f.refuse = func(_ context.Context, text string) aitest.Reply {
+		if text != "message 2" {
+			return nil
+		}
+		return aitest.ErrorReply{Status: http.StatusInternalServerError, Message: "broken"}
+	}
+	id := f.submit(t, served, messages(2), nil, true)
+
+	out := f.deliver(t, f.worker(t), 2)
+	if len(out) != 2 || out[0].err == nil || out[1].err != nil {
+		t.Fatalf("outcomes = %+v, want the first attempt to stop on the failure and the final one to complete past it", out)
+	}
+	if got := types(f.journal(t, id)); got[len(got)-1] != jobs.TypeCompleted {
+		t.Errorf("events = %v, want completed last", got)
+	}
+}
+
+func TestWorker_APermanentErrorReturnsAsPermanent(t *testing.T) {
+	f := newWorkFixture(t)
+	f.refuse = func(context.Context, string) aitest.Reply {
+		return aitest.ErrorReply{Status: http.StatusNotFound, Message: "no such model"}
+	}
+	id := f.submit(t, served, messages(1), nil, true)
+
+	out := f.deliver(t, f.worker(t), 5)
+	if len(out) != 1 || !event.IsPermanent(out[0].err) {
+		t.Fatalf("outcomes = %+v, want one permanent error", out)
+	}
+	if es := f.journal(t, id); len(ofType(es, jobs.TypeAttemptFailed)) != 0 {
+		t.Errorf("events = %v, want no attempt.failed", types(es))
+	}
+}
+
+func TestWorker_AMissingInputReturnsAsPermanent(t *testing.T) {
+	f := newWorkFixture(t)
+	id := f.submit(t, served, messages(1), nil, false)
+
+	out := f.deliver(t, f.worker(t), 5)
+	if len(out) != 1 || !event.IsPermanent(out[0].err) || !errors.Is(out[0].err, jobs.ErrInputMissing) {
+		t.Fatalf("outcomes = %+v, want one permanent ErrInputMissing", out)
+	}
+	if es := f.journal(t, id); !slices.Equal(types(es), []string{jobs.TypeQueued, jobs.TypeStarted}) {
+		t.Errorf("events = %v, want queued and started alone", types(es))
+	}
+}
+
+func TestWorker_AFullDiskFailsTheAttemptAsTransient(t *testing.T) {
+	f := newWorkFixture(t)
+	var full atomic.Bool
+	full.Store(true)
+	f.content.fail = func(sha string) error {
+		if sha != hash("message 2") || !full.CompareAndSwap(true, false) {
+			return nil
+		}
+		return &fs.PathError{Op: "write", Path: "/work/spool", Err: syscall.ENOSPC}
+	}
+	id := f.submit(t, served, messages(2), nil, true)
+
+	out := f.deliver(t, f.worker(t), 5)
+	if len(out) != 2 || !errors.Is(out[0].err, syscall.ENOSPC) || event.IsPermanent(out[0].err) || out[1].err != nil {
+		t.Fatalf("outcomes = %+v, want a transient ENOSPC, then the job completed", out)
+	}
+	es := f.journal(t, id)
+	failures := ofType(es, jobs.TypeAttemptFailed)
+	if len(failures) != 1 {
+		t.Fatalf("events = %v, want one attempt.failed", types(es))
+	}
+	causedBy(t, failures[0], ofType(es, jobs.TypeStarted)[0].ID)
+	if d := decodeData[client.AttemptFailed](t, failures[0]); d.Attempt != 1 || !strings.Contains(d.Error, syscall.ENOSPC.Error()) {
+		t.Errorf("attempt.failed = %+v, want attempt 1 with the full disk's error", d)
+	}
+}
+
+func TestWorker_ADrainWithDeliveriesLeftAppendsAttemptFailed(t *testing.T) {
+	f := newWorkFixture(t)
+	arrived := make(chan struct{})
+	var once sync.Once
+	f.refuse = func(ctx context.Context, text string) aitest.Reply {
+		if text != "message 2" {
+			return nil
+		}
+		once.Do(func() { close(arrived) })
+		<-ctx.Done()
+		return aitest.ErrorReply{Status: http.StatusServiceUnavailable}
+	}
+	id := f.submit(t, served, messages(2), nil, true)
+	w := f.worker(t)
+
+	src, err := f.queue.Subscribe(f.group, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, drain := context.WithCancel(t.Context())
+	var handled error
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		_ = src.Receive(ctx, func(hctx context.Context, e event.Event) error {
+			var work jobs.Work
+			if err := json.Unmarshal(e.Data, &work); err != nil {
+				return event.Permanent(err)
+			}
+			handled = w.Handle(hctx, work)
+			return handled
+		})
+	}()
+	select {
+	case <-arrived:
+	case <-time.After(failsafe):
+		t.Fatal("the run never reached message 2")
+	}
+	drain()
+	<-stopped
+
+	if handled == nil || event.IsPermanent(handled) {
+		t.Fatalf("Handle = %v, want a transient error", handled)
+	}
+	es := f.journal(t, id)
+	failures := ofType(es, jobs.TypeAttemptFailed)
+	if len(failures) != 1 {
+		t.Fatalf("events = %v, want one attempt.failed appended after the delivery's context ended", types(es))
+	}
+	if d := decodeData[client.AttemptFailed](t, failures[0]); d.Attempt != 1 || !strings.Contains(d.Error, context.Canceled.Error()) {
+		t.Errorf("attempt.failed = %+v, want attempt 1 with the ended context's error", d)
+	}
+}
+
+func TestWorker_TheLastDeliveryAppendsNoAttemptFailed(t *testing.T) {
+	f := newWorkFixture(t)
+	f.group.MaxDeliver = 1
+	f.refuse = func(context.Context, string) aitest.Reply {
+		return aitest.ErrorReply{Status: http.StatusServiceUnavailable, Message: "busy"}
+	}
+	id := f.submit(t, served, messages(1), nil, true)
+
+	out := f.deliver(t, f.worker(t), 1)
+	if out[0].err == nil || event.IsPermanent(out[0].err) {
+		t.Fatalf("Handle = %v, want a transient error", out[0].err)
+	}
+	if es := f.journal(t, id); !slices.Equal(types(es), []string{jobs.TypeQueued, jobs.TypeStarted}) {
+		t.Errorf("events = %v, want queued and started alone", types(es))
+	}
+}
+
+func TestWorker_UnknownJobsAreRefusedAsPermanent(t *testing.T) {
+	f := newWorkFixture(t)
+	w := f.worker(t)
+	for _, id := range []string{jobID(), "not-a-uuid"} {
+		if err := w.Handle(t.Context(), jobs.Work{Job: id}); !event.IsPermanent(err) {
+			t.Errorf("Handle(%s) = %v, want a permanent error", id, err)
+		}
+	}
+}
