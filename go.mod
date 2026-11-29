@@ -7,7 +7,7 @@ require (
 	github.com/nats-io/nats.go v1.56.0
 	github.com/standards-lab/docinfer v0.7.0
 	github.com/standards-lab/docinfer/postgres v0.1.5
-	github.com/standards-lab/docproc v0.11.0
+	github.com/standards-lab/docproc v0.12.0
 	github.com/standards-lab/docproc/postgres v0.1.9
 	github.com/standards-lab/docproc/storage v0.1.9
 	github.com/standards-lab/go-ai v0.6.0
@@ -52,5 +52,3 @@ require (
 )
 
 replace github.com/JaimeStill/capstone-bunrei/client => ./client
-
-replace github.com/standards-lab/docproc => ../../architecture/docproc

@@ -4,7 +4,6 @@
 FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie AS build
 ARG TARGETOS TARGETARCH
 WORKDIR /src/bunrei
-COPY --from=docproc --parents go.mod go.sum audio dispatch document email inspect internal media metadata office onenote picture route rundir settings sevenzip stages tool /architecture/docproc/
 COPY go.mod go.sum ./
 COPY client/go.mod client/go.sum ./client/
 RUN go mod download

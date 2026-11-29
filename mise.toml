@@ -32,8 +32,8 @@ description = "Build the module's commands into the git-ignored bin/"
 run = "go build -o bin/ ./..."
 
 [tasks."image:build"]
-description = "Build Bunrei's service image for this host's platform as capstone-bunrei:local, taking docproc's source from ../../architecture/docproc as the docproc build context while go.mod replaces docproc with it"
-run = "docker buildx build --load --build-context docproc=../../architecture/docproc -t capstone-bunrei:local ."
+description = "Build Bunrei's service image for this host's platform as capstone-bunrei:local"
+run = "docker buildx build --load -t capstone-bunrei:local ."
 
 [tasks.serve]
 description = "Create the local work_dir, tmp/work, and run the service locally, granted AI_GATEWAY_TOKEN, the consumer key it sends the model gateway"

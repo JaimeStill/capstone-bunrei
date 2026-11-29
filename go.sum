@@ -61,6 +61,8 @@ github.com/standards-lab/docinfer v0.7.0 h1:/VOOtiPOij0SXgjprEqbwAMwP2wYRRF4Xyle
 github.com/standards-lab/docinfer v0.7.0/go.mod h1:YDrqRLHDUge/Jq2ko3pVUW0iN7On/pksKhHnRpHMz6k=
 github.com/standards-lab/docinfer/postgres v0.1.5 h1:c6Ih60TNl9JAk3u97ph0dSAFeSypp4m/YMgiUsgv0Oc=
 github.com/standards-lab/docinfer/postgres v0.1.5/go.mod h1:X3471kKmbegnLfIHnmdWEkh16/A3Dmf6rooqcUIcA4c=
+github.com/standards-lab/docproc v0.12.0 h1:fKof6WCaze3tu+sCI5cx3OgsH5s86Aus65DBsQNA0Mg=
+github.com/standards-lab/docproc v0.12.0/go.mod h1:ZA8JYQPooA6YA84b00Lpu5AiSL2VSj/u7QnenltqVBA=
 github.com/standards-lab/docproc/postgres v0.1.9 h1:NCDZf73rUdr1gY6E87GYvxt++EE2k4IsdJ1UUddBSWI=
 github.com/standards-lab/docproc/postgres v0.1.9/go.mod h1:vO/jnyJEf3rq0/cGys6zXnx3ncqKIZpINT2l4gwNzlw=
 github.com/standards-lab/docproc/storage v0.1.9 h1:EDBg3cFtAAH67pCKRsDxZxka5MoYqF/PJYjXeV1eyr8=

@@ -41,7 +41,7 @@ file tasks in [`mise-tasks/`](mise-tasks/). An agent (`MISE_ENV=agent`) also has
 | `mise run build` | `go build -o bin/ ./...` | Build the commands into the git-ignored `bin/` |
 | `mise run serve` | `go run ./cmd/server` | Run the service locally, with the gateway key ([Secrets](#secrets)) |
 | `mise run integration` | `docker compose up -d --wait --build`, then `go test -race -count=1 -tags integration ./integration/` | Run the integration tier against the built service on the isolated compose stack, then tear the stack down |
-| `mise run image:build` | `docker buildx build --load --build-context docproc=../../architecture/docproc -t capstone-bunrei:local .` | Build the [service image](docs/image.md) for this host's platform |
+| `mise run image:build` | `docker buildx build --load -t capstone-bunrei:local .` | Build the [service image](docs/image.md) for this host's platform |
 | `mise run image` | `mise run image:build`, then as `integration` with `-tags image` | Run the image tier against the built image on an isolated compose stack, then tear it down |
 | `mise run test:live` | `go test -race -count=1 -v -tags live -run '^TestLive' ./integration/` | Run the live tier against the real model gateway, with the gateway key ([Secrets](#secrets)) |
 | `mise run fmt` | `gofmt -w .` | Format the source |
