@@ -136,7 +136,7 @@ Two-way. The task releases nothing; `client`'s docproc v0.11.0 requirement stays
 
 ## Progress
 
-slices 6/7 committed · standards — · spec — · editor —
+slices 7/7 committed · standards — · spec — · editor —
 
 ## Decisions
 
