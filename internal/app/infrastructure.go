@@ -20,7 +20,9 @@ import (
 	"github.com/standards-lab/go-core/logging"
 	"github.com/standards-lab/go-database"
 	"github.com/standards-lab/go-database/postgres"
+	"github.com/standards-lab/go-messaging"
 	"github.com/standards-lab/go-messaging/nats"
+	msgpg "github.com/standards-lab/go-messaging/postgres"
 	"github.com/standards-lab/go-storage"
 	"github.com/standards-lab/go-storage/s3"
 	"github.com/standards-lab/sqlate"
@@ -41,6 +43,7 @@ func defineInfrastructure(g *graph.Graph, n *Nodes) {
 	n.Input = g.Define("input", n.newInput)
 	n.JobJournal = g.Define("job journal", n.newJobJournal)
 	n.WorkQueue = g.Define("work queue", n.newWorkQueue)
+	n.Runtime = g.Define("runtime", n.newRuntime)
 	n.InferenceCache = g.Define("inference cache", n.newInferenceCache)
 	n.Pipelines = g.Define("pipelines", n.newPipelines)
 	n.StageBuilder = g.Define("stage builder", n.newStageBuilder)
@@ -97,6 +100,18 @@ func (n *Nodes) newJobJournal(s *graph.Scope) (*nats.Broker, error) {
 
 func (n *Nodes) newWorkQueue(s *graph.Scope) (*nats.Queue, error) {
 	return nats.NewQueue(s.Use(n.Config).NATSQueue)
+}
+
+func (n *Nodes) newRuntime(s *graph.Scope) (*messaging.Runtime, error) {
+	cfg := s.Use(n.Config)
+	return messaging.Setup{
+		Config:   cfg.Messaging,
+		Broker:   s.Use(n.JobJournal),
+		Outbox:   msgpg.Outbox(),
+		Inbox:    msgpg.Inbox(),
+		Shutdown: cfg.ShutdownTimeout.Duration(),
+		Logger:   s.Use(n.Logger),
+	}.Build()
 }
 
 func (n *Nodes) newInferenceCache(s *graph.Scope) (func(context.Context) (docinfer.Cache, error), error) {

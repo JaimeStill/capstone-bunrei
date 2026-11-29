@@ -6,8 +6,8 @@
 //   - infrastructure.go: defineInfrastructure, the lifecycle configuration
 //     and the services the application is composed on: the logger, the
 //     PostgreSQL pool, the object store, the content and input stores
-//     over it, the JetStream job journal and work queue, the opener of
-//     docinfer's cache, the pipelines of the processing profiles, docproc's
+//     over it, the JetStream job journal and work queue, go-messaging's
+//     runtime over the job journal, the opener of docinfer's cache, the pipelines of the processing profiles, docproc's
 //     stage builder, the opener of docproc's index, and the job runners;
 //   - admin.go: defineAdmin, the administrative services, and their /admin
 //     mount;
@@ -30,8 +30,7 @@
 // and cannot fail. [App.Graph] and [App.Nodes] publish the graph and its
 // handles, so a caller can Observe or Replace a node before Run. [App.Run]
 // is the hot start plus shutdown: it runs a go-web-sdk web.Service, which
-// builds [App.Roots], the server, the reactors group, the schema, and the
-// runners, plus
+// builds [App.Roots], the server, the reactors group, and the schema, plus
 // the lifecycle config node, hands the System to go-core's lifecycle
 // Coordinator, and returns the process exit code. A constructor's error
 // fails the Build, and Run writes "service failed: " and the error, which
@@ -86,7 +85,13 @@
 // stream, which holds the jobs on bunrei.work and their dead letters on
 // bunrei.work.dead. Each provisions its stream on file storage at Start,
 // with the block's max age, and joins the readiness probe. The submissions
-// node enqueues on the work queue; no worker runs on it yet.
+// node enqueues on the work queue, and the work workers and the dead-letter
+// worker take from it. The runtime is go-messaging's Runtime, built by
+// messaging.Setup from the messaging block, over the job journal as its
+// broker, go-messaging/postgres's outbox and inbox statements, the
+// shutdown timeout as its drain, and the logger; the workers run through
+// its Work. It owns nothing and never runs, so it is no lifecycle
+// participant.
 //
 // The pipelines node is the root-level pipelines package's Set: each
 // processing profile's docinfer pipeline, looked up by its versioned name.
@@ -121,7 +126,8 @@
 // and content writes; and builds one runner per pipeline with the jobs
 // block's checkpoint_every. It requires no route: a route whose tools are
 // missing has no processor. Its Shutdown closes the index, and it joins no
-// readiness check. No worker Uses it yet, so it is one of [App.Roots].
+// readiness check. The work workers Use it, so it is built and started
+// below them.
 //
 // An auth client joins as the service grows, its own node, with any order
 // it needs declared on its Define line. A service whose value implements
@@ -203,7 +209,7 @@
 // the readiness probe under its node's name, and ends the run on its
 // failure.
 //
-// The sweeper is the service's one reactor: go-database's sweep.Sweeper,
+// The sweeper is one reactor: go-database's sweep.Sweeper,
 // its interval and pass budget from the sweep block, over nine reclaimers,
 // each under its own advisory lock: index, docproc's index retention at the
 // block's index_age; outbox and inbox, go-messaging's retention of the
@@ -218,6 +224,27 @@
 // block's lifetime. It Uses the sql, the storage, and the uploads and
 // submissions nodes and orders itself after the schema, so its first pass
 // finds the migrated tables and a started store.
+//
+// The work workers are the members of the work queue's worker group,
+// "work", taking the jobs enqueued on the queue's subject: the jobs block's
+// workers members, each a reactor the runtime's Work builds over the work
+// queue, since a member holds one job at a time. Their value, [Members], is
+// one lifecycle participant over them, starting, draining, and reporting
+// readiness and failure for all of them. Each member runs the jobs node's
+// domain/jobs Worker over the runners, the profiles, and the input, its
+// started events carrying the replica's host name, which os.Hostname gives
+// at the Build. The group's delivery policy is the jobs block's
+// work_worker, and it dead-letters onto the nats_queue block's dead_letter
+// subject. The dead-letter worker is the one member of the "work-dead"
+// group, a reactor the runtime's Work builds over the work queue, taking
+// that dead-letter subject and parking its own dead letters on it plus
+// ".parked", under the jobs block's dead_letter_worker policy; it runs
+// domain/jobs's DeadLetters, ending each dead-lettered job failed. The work
+// workers Use the runners, which Use the pipelines, and the dead-letter
+// worker orders itself after the runners; both order themselves after the
+// schema. So each starts after the schema, the pipelines, and the
+// dispatcher, and drains before them, and no job runs before the stages
+// and the runners are built or after they close.
 //
 // The request edge's readiness is a fresh node, so each Build's starts
 // unbound, ready for the Coordinator that Build's System is handed to. The

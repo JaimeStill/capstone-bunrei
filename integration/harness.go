@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/jsontext"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	natsgo "github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/standards-lab/go-ai/aitest"
 	"github.com/standards-lab/go-core/process/processtest"
 	"github.com/standards-lab/go-database"
@@ -29,6 +32,7 @@ const (
 	defaultStorageAccount   = "admin"
 	defaultStorageKey       = "secret"
 	defaultNATSURL          = "nats://127.0.0.1:4227"
+	defaultWorkStream       = "BUNREI_WORK"
 )
 
 // Token is the consumer key the harness gives every service process as
@@ -143,7 +147,10 @@ func Start(t testing.TB, opts Options) *Service {
 // Launch runs the service with opts on a reserved loopback port, its jobs'
 // work_dir a temporary directory of the test's own, and returns
 // without waiting, so a test can start several processes at once; Ready
-// waits for one.
+// waits for one. Once the process has stopped, at the test's cleanup, it
+// purges the process's work queue stream, BUNREI_WORK or the one
+// BUNREI_NATS_QUEUE_STREAM in opts.Env names, so no job a test leaves runs
+// in a later test's process.
 func Launch(t testing.TB, opts Options) *Service {
 	t.Helper()
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(processtest.FreePort(t)))
@@ -151,8 +158,42 @@ func Launch(t testing.TB, opts Options) *Service {
 	if opts.Gateway == nil {
 		opts.Gateway = Torii(t, Listing...)
 	}
+	stream := defaultWorkStream
+	for _, kv := range opts.Env {
+		if v, ok := strings.CutPrefix(kv, "BUNREI_NATS_QUEUE_STREAM="); ok {
+			stream = v
+		}
+	}
+	purgeAtCleanup(t, stream)
 	s.Process = processtest.Launch(t, environment(opts, addr, t.TempDir())...)
 	return s
+}
+
+func purgeAtCleanup(t testing.TB, stream string) {
+	t.Cleanup(func() {
+		nc, err := natsgo.Connect(getenv("BUNREI_NATS_QUEUE_URL", defaultNATSURL))
+		if err != nil {
+			t.Errorf("connect to NATS to purge %s: %v", stream, err)
+			return
+		}
+		defer nc.Close()
+		js, err := jetstream.New(nc)
+		if err != nil {
+			t.Errorf("JetStream to purge %s: %v", stream, err)
+			return
+		}
+		ctx := context.Background()
+		st, err := js.Stream(ctx, stream)
+		if errors.Is(err, jetstream.ErrStreamNotFound) {
+			return
+		}
+		if err == nil {
+			err = st.Purge(ctx)
+		}
+		if err != nil {
+			t.Errorf("purge %s: %v", stream, err)
+		}
+	})
 }
 
 // Ready waits until the service's liveness probe answers, failing the test
@@ -229,7 +270,8 @@ func Database(t testing.TB) *sql.DB {
 // its jobs' work_dir at a temporary directory of the test's own, and returns the App described over it, unbuilt, so a test can Build and
 // drive a node no route reaches, such as the content store or the job root.
 // It sets the variables and the working directory for the test's duration,
-// so a test that calls it cannot run in parallel.
+// so a test that calls it cannot run in parallel, and purges the work
+// queue stream at the test's cleanup, as Launch does.
 func Compose(t *testing.T) *app.App {
 	t.Helper()
 	t.Chdir("..")
@@ -243,5 +285,6 @@ func Compose(t *testing.T) *app.App {
 	if err != nil {
 		t.Fatalf("load the configuration: %v", err)
 	}
+	purgeAtCleanup(t, cfg.NATSQueue.Stream)
 	return app.New(cfg, io.Discard)
 }

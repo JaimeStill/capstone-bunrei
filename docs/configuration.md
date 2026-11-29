@@ -106,7 +106,11 @@ names no key. Every key but four is required. `concurrency`, `pdf_dpi`, `audio_l
   2m, 10m), the wait after each failed attempt, the last repeated. `dead_letter_worker` is the
   dead-letter worker's: `max_deliver` (10), `ack_wait` (30s), and `backoff` (10s, 1m). Their
   variables are `BUNREI_JOBS_WORK_WORKER_<KEY>` and `BUNREI_JOBS_DEAD_LETTER_WORKER_<KEY>`, a
-  backoff's durations separated by commas.
+  backoff's durations separated by commas. Each replica runs `workers` members of the work
+  worker group, which dead-letters a job onto the `nats_queue` block's `dead_letter` subject, and
+  one member of the dead-letter worker group, which takes that subject and parks its own dead
+  letters on it plus `.parked`. Startup refuses an `ack_wait` of 1m59.75s or more, past the work
+  queue's deduplication window less its acknowledgement margin.
 
 ### Sizing `work_dir`
 

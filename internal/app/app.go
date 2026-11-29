@@ -7,11 +7,14 @@ import (
 
 	"github.com/standards-lab/docinfer"
 	docstorage "github.com/standards-lab/docproc/storage"
+	"github.com/standards-lab/go-core/event"
 	"github.com/standards-lab/go-core/graph"
 	"github.com/standards-lab/go-core/lifecycle"
+	"github.com/standards-lab/go-core/reactor"
 	"github.com/standards-lab/go-database"
 	"github.com/standards-lab/go-database/admin"
 	"github.com/standards-lab/go-database/sweep"
+	"github.com/standards-lab/go-messaging"
 	"github.com/standards-lab/go-messaging/nats"
 	"github.com/standards-lab/go-storage"
 	"github.com/standards-lab/go-web-sdk"
@@ -54,6 +57,8 @@ type Nodes struct {
 	// store of each job's staged input, both over the storage node.
 	// JobJournal is the NATS broker that owns the BUNREI_JOBS stream, and
 	// WorkQueue the NATS work queue that owns the BUNREI_WORK stream.
+	// Runtime is go-messaging's Runtime over the job journal, built from
+	// the messaging block, which runs the workers on the work queue.
 	// InferenceCache is the opener of docinfer's cache on the sql, which
 	// the pipelines call once, when they start. Pipelines is the lookup of
 	// each profile's docinfer pipeline, over the gateway's clients, the
@@ -63,7 +68,7 @@ type Nodes struct {
 	// docproc's PostgreSQL index on the sql. Runners is each profile's
 	// docinfer job runner over one dispatcher on the work_dir, the stages,
 	// that index, and the content, built at Start once the pipelines have
-	// started; it is one of [App.Roots] until a worker Uses it.
+	// started; the work workers Use it.
 	LifecycleConfig *graph.Node[lifecycle.Config]
 	Logger          *graph.Node[*slog.Logger]
 	Database        *graph.Node[*database.DB]
@@ -73,6 +78,7 @@ type Nodes struct {
 	Input           *graph.Node[*docstorage.Content]
 	JobJournal      *graph.Node[*nats.Broker]
 	WorkQueue       *graph.Node[*nats.Queue]
+	Runtime         *graph.Node[*messaging.Runtime]
 	InferenceCache  *graph.Node[func(context.Context) (docinfer.Cache, error)]
 	Pipelines       *graph.Node[*pipelines.Set]
 	StageBuilder    *graph.Node[runners.StageBuilder]
@@ -107,9 +113,17 @@ type Nodes struct {
 	// store's reclaimer of expired uploads, the expiry of the upload
 	// prefix, and Submit's reclaimers of expired submission records and
 	// expired completed upload records. It orders itself after the schema,
-	// so its passes find the tables the migrations create.
-	Reactors *graph.Group
-	Sweeper  *graph.Node[*sweep.Sweeper]
+	// so its passes find the tables the migrations create. WorkWorkers is
+	// the jobs block's workers members of the work queue's worker group,
+	// each running the jobs worker over the runners, and DeadLetterWorker
+	// the one member of the dead-letter worker group, ending each
+	// dead-lettered job; each runs through the runtime's Work on the work
+	// queue and orders itself after the schema and the runners, so it
+	// starts after the pipelines and the dispatcher and drains before them.
+	Reactors         *graph.Group
+	Sweeper          *graph.Node[*sweep.Sweeper]
+	WorkWorkers      *graph.Node[Members]
+	DeadLetterWorker *graph.Node[*reactor.Reactor[event.Event]]
 
 	// The request edge (server.go).
 	Readiness *graph.Node[*lifecycle.Readiness]
@@ -149,13 +163,13 @@ func (a *App) Nodes() Nodes { return a.nodes }
 // service starts from: the server, which reaches the router, the readiness,
 // the logger, the writer node, the config node, and through the routes the
 // domain nodes and the infrastructure they Use, the pipelines among them;
-// the reactors group, whose members no Use reaches; the schema, which
-// reaches the database; and the runners, which no Use reaches yet.
+// the reactors group, whose members no Use reaches, and through the work
+// workers the runners; and the schema, which reaches the database.
 // [App.Run] builds this set plus the lifecycle config node the Coordinator
 // is configured from.
 func (a *App) Roots() []graph.Ref {
 	n := a.nodes
-	return []graph.Ref{n.Server, n.Reactors, n.Schema, n.Runners}
+	return []graph.Ref{n.Server, n.Reactors, n.Schema}
 }
 
 // Run runs the service as a web.Service over [App.Roots] until ctx ends,

@@ -165,7 +165,7 @@ func TestGraph_ReadinessChecks(t *testing.T) {
 	for _, c := range lifecycle.New(sys, cfg.Config).Checks() {
 		got = append(got, c.Name)
 	}
-	want := []string{"database", "storage", "job journal", "work queue", "schema", "sweeper"}
+	want := []string{"database", "storage", "job journal", "work queue", "schema", "work workers", "dead letter worker", "sweeper"}
 	if !slices.Equal(got, want) {
 		t.Errorf("checks = %v, want %v", got, want)
 	}
