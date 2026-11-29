@@ -41,9 +41,9 @@ sub-module only; the service at the repository root is not released as a module.
   `ActivatePromptOverride`, or `GetCurrentPrompt` whose profile Bunrei doesn't serve, or whose
   stage that profile doesn't run.
 - `ProblemInvalidRequest` also refuses a prompt override ID that is not a UUID, a prompt override
-  missing its name or instructions, with a name past 255 bytes, or with a stage other than vision
-  and transcription, a `ListPromptOverrides` with a malformed parameter, a filter it doesn't take,
-  or a cursor it didn't issue, and a `GetCurrentPrompt` of a stage other than vision and
+  missing its profile, name, or instructions, with a name past 255 bytes, or with a stage other than
+  vision and transcription, a `ListPromptOverrides` with a malformed parameter, a filter it doesn't
+  take, or a cursor it didn't issue, and a `GetCurrentPrompt` of a stage other than vision and
   transcription.
 - `ProblemContentTooLarge` also refuses a prompt override's body past 1 MiB.
 - The module requires docproc v0.11.0.

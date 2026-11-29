@@ -20,8 +20,8 @@ const (
 	// ProblemInvalidRequest is a 400: a body that is not the Command's JSON; a Command missing
 	// its ID or profile, with an ID past 255 bytes, or with a media type that is not
 	// type/subtype; a job ID, an upload, or a prompt override ID that is not a UUID; an output's
-	// SHA-256 that is not 64 lowercase hex digits; a prompt override missing its name or
-	// instructions, with a name past 255 bytes, or with a stage other than vision and
+	// SHA-256 that is not 64 lowercase hex digits; a prompt override missing its profile, name,
+	// or instructions, with a name past 255 bytes, or with a stage other than vision and
 	// transcription; a ListPromptOverrides with a malformed parameter, a filter it doesn't take,
 	// or a cursor it didn't issue; or a GetCurrentPrompt of a stage other than vision and
 	// transcription.

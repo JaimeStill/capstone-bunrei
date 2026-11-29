@@ -3,8 +3,8 @@ package prompts
 import "errors"
 
 var (
-	// ErrInvalid reports a prompt override ID that is not a UUID; an override missing its name or
-	// instructions, with a name past 255 bytes, or with a stage other than vision and
+	// ErrInvalid reports a prompt override ID that is not a UUID; an override missing its profile,
+	// name, or instructions, with a name past 255 bytes, or with a stage other than vision and
 	// transcription; a list with a malformed parameter, a filter it doesn't take, or a cursor it
 	// didn't issue; or a current prompt's stage other than vision and transcription: a 400.
 	ErrInvalid = errors.New("invalid prompt override request")

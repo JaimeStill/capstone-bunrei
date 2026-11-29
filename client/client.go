@@ -115,8 +115,8 @@ func (c *Client) ListProfiles(ctx context.Context) ([]Profile, error) {
 // CreatePromptOverride sends the CreatePromptOverride Command, POST /prompt-overrides, and
 // returns the override it stored, inactive. It refuses a name another override of the profile
 // and stage holds with [ErrPromptOverrideNameTaken], a profile Bunrei doesn't serve, or a stage
-// that profile doesn't run, with [ErrUnknownProfile], and a Command missing its name or
-// instructions, with a name past 255 bytes, or with a stage other than [StageVision] and
+// that profile doesn't run, with [ErrUnknownProfile], and a Command missing its profile, name,
+// or instructions, with a name past 255 bytes, or with a stage other than [StageVision] and
 // [StageTranscription] with [ErrInvalidRequest].
 func (c *Client) CreatePromptOverride(ctx context.Context, cmd CreatePromptOverride) (PromptOverride, error) {
 	var o PromptOverride
