@@ -27,6 +27,7 @@ func TestLive_StartingProfileEmbedsUnderTheKey(t *testing.T) {
 	}
 	t.Chdir("..")
 	t.Setenv("BUNREI_ENV", "")
+	t.Setenv("BUNREI_JOBS_WORK_DIR", t.TempDir())
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatalf("load the configuration: %v", err)

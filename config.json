@@ -36,6 +36,9 @@
       "try_timeout": "10s"
     }
   },
+  "messaging": {
+    "source": "bunrei"
+  },
   "nats": {
     "url": "nats://127.0.0.1:4222",
     "stream": "BUNREI_JOBS",
@@ -97,6 +100,41 @@
     "transcription": 32,
     "extraction": 4,
     "embeddings": 4
+  },
+  "docproc": {
+    "tool_memory": 2147483648,
+    "unit_timeout": "10m",
+    "stream_idle": "2m",
+    "max_parts": 100000,
+    "max_bytes": 34359738368,
+    "max_depth": 16,
+    "bomb_ratio": 1000,
+    "bomb_size": 1073741824,
+    "archive_entries": 100000,
+    "claim_release": "10s",
+    "pdf_text": true,
+    "pdf_max_pixels": 64000000,
+    "frame_max_side": 2048,
+    "magick_area": 256000000,
+    "magick_memory": 1073741824,
+    "magick_map": 2147483648,
+    "magick_disk": 8589934592
+  },
+  "jobs": {
+    "checkpoint_every": 100,
+    "exclude": [],
+    "index_lease": "2m",
+    "index_flush": 256,
+    "work_worker": {
+      "max_deliver": 5,
+      "ack_wait": "30s",
+      "backoff": ["30s", "2m", "10m"]
+    },
+    "dead_letter_worker": {
+      "max_deliver": 10,
+      "ack_wait": "30s",
+      "backoff": ["10s", "1m"]
+    }
   },
   "profiles": [
     {

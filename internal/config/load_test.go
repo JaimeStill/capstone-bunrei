@@ -7,12 +7,16 @@ import (
 	"testing"
 	"time"
 
+	libconfig "github.com/standards-lab/go-core/config"
+
 	"github.com/JaimeStill/capstone-bunrei/internal/config"
+	"github.com/JaimeStill/capstone-bunrei/internal/config/configtest"
 )
 
 const required = `"database": {"name": "app"}, "storage": {"container": "bunrei"}, ` +
 	`"nats": {"stream": "BUNREI_JOBS", "prefix": "bunrei.job"}, ` +
-	`"nats_queue": {"stream": "BUNREI_WORK", "subject": "bunrei.work", "dead_letter": "bunrei.work.dead"}`
+	`"nats_queue": {"stream": "BUNREI_WORK", "subject": "bunrei.work", "dead_letter": "bunrei.work.dead"}, ` +
+	`"messaging": {"source": "bunrei"}, "jobs": {"work_dir": "work"}, "docproc": ` + configtest.DocprocSettings
 
 func inDir(t *testing.T, files map[string]string) {
 	t.Helper()
@@ -25,6 +29,12 @@ func inDir(t *testing.T, files map[string]string) {
 	t.Chdir(dir)
 	t.Setenv("BUNREI_ENV", "")
 	t.Setenv("BUNREI_SHUTDOWN_TIMEOUT", "")
+}
+
+func loadDevelopment(t *testing.T) (*config.Config, error) {
+	t.Helper()
+	t.Setenv("BUNREI_ENV", "local")
+	return libconfig.Load[config.Config](libconfig.Options{Dir: "../..", SecretsName: "secrets.example.json", EnvVar: "BUNREI_ENV"})
 }
 
 func TestLoad_ShutdownTimeoutIsTopLevelKey(t *testing.T) {

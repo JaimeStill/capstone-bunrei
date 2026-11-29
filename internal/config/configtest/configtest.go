@@ -13,8 +13,9 @@ import (
 )
 
 // Minimal returns an unfinalized Config with every block's required fields
-// set and nothing else: the base for tests that exercise Finalize
-// themselves, under their own prefix.
+// set and nothing else, the docproc block's from DocprocSettings and the
+// jobs block's work_dir a relative path no test creates: the base for tests
+// that exercise Finalize themselves, under their own prefix.
 func Minimal() *config.Config {
 	cfg := &config.Config{}
 	cfg.Database.Name = "app"
@@ -24,8 +25,23 @@ func Minimal() *config.Config {
 	cfg.NATSQueue.Stream = "BUNREI_WORK"
 	cfg.NATSQueue.Subject = "bunrei.work"
 	cfg.NATSQueue.DeadLetter = "bunrei.work.dead"
+	cfg.Messaging.Source = "bunrei"
+	if err := json.Unmarshal([]byte(DocprocSettings), &cfg.Docproc); err != nil {
+		panic(err)
+	}
+	cfg.Jobs.WorkDir = "work"
 	return cfg
 }
+
+// DocprocSettings is docproc's run settings, its settings package's keys as JSON, every required
+// key at cmd/docproc's starting value and the optional keys unset.
+const DocprocSettings = `{
+	"tool_memory": 2147483648, "unit_timeout": "10m", "stream_idle": "2m",
+	"max_parts": 100000, "max_bytes": 34359738368, "max_depth": 16,
+	"bomb_ratio": 1000, "bomb_size": 1073741824, "archive_entries": 100000, "claim_release": "10s",
+	"pdf_text": true, "pdf_max_pixels": 64000000, "frame_max_side": 2048,
+	"magick_area": 256000000, "magick_memory": 1073741824, "magick_map": 2147483648, "magick_disk": 8589934592
+}`
 
 // ProfileSettings is a processing profile's settings, docinfer's profile
 // package's Settings as JSON, the starting profile's over the gateway's
@@ -72,7 +88,8 @@ func Profile(name string, version int) config.ProfileConfig {
 // queue, and the gateway's aliases each aimed at a closed loopback port, so
 // each connection is refused immediately instead of timing out, and the
 // store tries once rather than retrying. It serves one profile,
-// standard@v1, built from Profile. The empty prefix disables environment
+// standard@v1, built from Profile, and works jobs under the test's own
+// temporary directory. The empty prefix disables environment
 // overrides.
 func Config(t *testing.T) *config.Config {
 	t.Helper()
@@ -93,6 +110,7 @@ func Config(t *testing.T) *config.Config {
 	cfg.NATSQueue.URL = nats
 	cfg.Gateway.Aliases = Aliases(fmt.Sprintf("http://127.0.0.1:%d/v1", ClosedPort(t)))
 	cfg.Profiles = config.ProfilesConfig{Profile("standard", 1)}
+	cfg.Jobs.WorkDir = t.TempDir()
 	if err := cfg.Finalize(""); err != nil {
 		t.Fatalf("finalize hermetic config: %v", err)
 	}

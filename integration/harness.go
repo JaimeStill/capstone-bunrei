@@ -140,7 +140,8 @@ func Start(t testing.TB, opts Options) *Service {
 	return Launch(t, opts).Ready(t)
 }
 
-// Launch runs the service with opts on a reserved loopback port and returns
+// Launch runs the service with opts on a reserved loopback port, its jobs'
+// work_dir a temporary directory of the test's own, and returns
 // without waiting, so a test can start several processes at once; Ready
 // waits for one.
 func Launch(t testing.TB, opts Options) *Service {
@@ -150,7 +151,7 @@ func Launch(t testing.TB, opts Options) *Service {
 	if opts.Gateway == nil {
 		opts.Gateway = Torii(t, Listing...)
 	}
-	s.Process = processtest.Launch(t, environment(opts, addr)...)
+	s.Process = processtest.Launch(t, environment(opts, addr, t.TempDir())...)
 	return s
 }
 
@@ -164,10 +165,11 @@ func (s *Service) Ready(t testing.TB) *Service {
 	return s
 }
 
-func environment(opts Options, addr string) []string {
+func environment(opts Options, addr, workDir string) []string {
 	host, port, _ := net.SplitHostPort(addr)
 	env := []string{
 		"BUNREI_ENV=",
+		"BUNREI_JOBS_WORK_DIR=" + workDir,
 		"BUNREI_LOG_LEVEL=debug",
 		"BUNREI_LOG_FORMAT=text",
 		"BUNREI_SERVER_HOST=" + host,
@@ -223,8 +225,8 @@ func Database(t testing.TB) *sql.DB {
 
 // Compose loads the service's configuration as the binary does, from the
 // module root's base file with the harness's variables pointing it at the
-// compose stack and its gateway aliases at a Torii answering the Listing,
-// and returns the App described over it, unbuilt, so a test can Build and
+// compose stack, its gateway aliases at a Torii answering the Listing, and
+// its jobs' work_dir at a temporary directory of the test's own, and returns the App described over it, unbuilt, so a test can Build and
 // drive a node no route reaches, such as the content store or the job root.
 // It sets the variables and the working directory for the test's duration,
 // so a test that calls it cannot run in parallel.
@@ -232,6 +234,7 @@ func Compose(t *testing.T) *app.App {
 	t.Helper()
 	t.Chdir("..")
 	t.Setenv("BUNREI_ENV", "")
+	t.Setenv("BUNREI_JOBS_WORK_DIR", t.TempDir())
 	for _, kv := range append(stack(), gateway(Torii(t, Listing...))...) {
 		name, value, _ := strings.Cut(kv, "=")
 		t.Setenv(name, value)

@@ -1,7 +1,8 @@
 # Service configuration
 
-This page describes the configuration blocks Bunrei owns, except `reads`. The
-[README](../README.md#configuration) describes the library blocks and how the layers combine.
+This page describes the configuration blocks Bunrei owns, except `reads`, and go-messaging's
+`messaging` block. The [README](../README.md#configuration) describes the other library blocks
+and how the layers combine.
 
 ## Objects, submissions, uploads, and sweep
 
@@ -54,3 +55,61 @@ of profiles. Each profile has:
 
 Startup refuses a versioned name two profiles share, and a profile whose endpoint or tokenizer is
 not one of the gateway's aliases.
+
+## Messaging
+
+`messaging` is go-messaging's block: `source`, the CloudEvents source of every event Bunrei
+records and enqueues, `bunrei` for every replica (`BUNREI_MESSAGING_SOURCE`), and the outbox
+relay's `relay_poll` (250ms) and `relay_timeout` (10s), overridden by
+`BUNREI_MESSAGING_RELAY_POLL` and `BUNREI_MESSAGING_RELAY_TIMEOUT`. Startup refuses an unset
+source.
+
+## Docproc
+
+`docproc` holds docproc's run settings, one flat object of docproc's `settings` package's keys,
+which docproc's own documentation describes: the tools' memory (`tool_memory`), the unit and stream
+timeouts, each dispatch's caps (`max_parts`, `max_bytes`, `max_depth`), the bomb rule, the PDF,
+video, and ImageMagick bounds, and the claim release. `config.json` starts from cmd/docproc's
+values: 2 GiB of tool memory, a 10m unit timeout and a 2m stream idle, 100,000 parts, 32 GiB, and
+depth 16 per dispatch, the bomb rule at 1000 × 1 GiB, 100,000 archive entries, a 10s claim
+release, the PDF text layer read, 64M pixels a page, 2048-pixel video frames, and ImageMagick's
+256M pixels, 1 GiB of memory, 2 GiB of map, and 8 GiB of disk.
+
+Each layer's block merges onto the one beneath it key by key, so an overlay or secrets file sets
+only the keys it changes, and a key set to `null` is unset. `BUNREI_DOCPROC_<KEY>`, the key
+upper-cased, overrides each key: its value is read as JSON, or as a JSON string when it isn't
+JSON, so `BUNREI_DOCPROC_MAX_PARTS=5000` sets a number and `BUNREI_DOCPROC_UNIT_TIMEOUT=10m` the
+string `"10m"`. Startup decodes the result with docproc's `settings.Decode` and refuses what it
+refuses, naming the key, or the variable a refused value came from, and refusing a variable that
+names no key. Every key but four is required. `concurrency`, `pdf_dpi`, `audio_limit`, and
+`output_writes` may be omitted, which takes docproc's defaults (1, 150 DPI, 30s, and 1); set to 0,
+`concurrency`, `pdf_dpi`, and `output_writes` are refused.
+
+## Jobs
+
+`jobs` sets how a replica runs jobs, each key overridden by `BUNREI_JOBS_<KEY>`:
+
+- `workers` is how many jobs the replica runs at once, by default half of `GOMAXPROCS`, at least
+  1; a set value is at least 1.
+- `checkpoint_every` (100) is how many messages pass between a job's checkpoints.
+- `work_dir` is the directory docproc's dispatches work under. It is required and has no default;
+  startup refuses it unset. `config.local.json` names `tmp/work`, and each integration test
+  instance names its own temporary directory.
+- `exclude` lists docproc routes the replica builds no stage for, empty by default; startup
+  refuses a name that isn't one of docproc's routes. `BUNREI_JOBS_EXCLUDE` separates them with
+  commas.
+- `index_lease` (2m) and `index_flush` (256) are docproc's PostgreSQL index's claim lease and how
+  many log items a claim buffers before it writes them.
+- `work_worker` is the work queue's worker group: `max_deliver` (5), the attempts on one job;
+  `ack_wait` (30s), how long a delivery lasts with no successful extension; and `backoff` (30s,
+  2m, 10m), the wait after each failed attempt, the last repeated. `dead_letter_worker` is the
+  dead-letter worker's: `max_deliver` (10), `ack_wait` (30s), and `backoff` (10s, 1m). Their
+  variables are `BUNREI_JOBS_WORK_WORKER_<KEY>` and `BUNREI_JOBS_DEAD_LETTER_WORKER_<KEY>`, a
+  backoff's durations separated by commas.
+
+### Sizing `work_dir`
+
+The consumer provisions the volume under `work_dir`. It needs at least `workers` × docproc's
+`max_bytes`, since every job may hold a whole dispatch's parts at once, plus the tools' scratch
+space, such as ImageMagick's `magick_disk`. Mount a volume without a quota like /tmp's, which a
+dispatch would outgrow. Each replica on a host needs its own `work_dir`.

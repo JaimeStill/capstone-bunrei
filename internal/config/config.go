@@ -8,6 +8,7 @@ import (
 	"github.com/standards-lab/go-core/lifecycle"
 	"github.com/standards-lab/go-core/logging"
 	"github.com/standards-lab/go-database"
+	"github.com/standards-lab/go-messaging"
 	"github.com/standards-lab/go-messaging/nats"
 	"github.com/standards-lab/go-storage"
 	"github.com/standards-lab/go-web-sdk"
@@ -17,10 +18,11 @@ const envPrefix = "bunrei"
 
 // Config is the service's root configuration: the library capability blocks
 // (the log, the server, the database connection, the storage connection, the
-// BUNREI_JOBS stream's NATS broker, and the BUNREI_WORK stream's NATS work
-// queue) plus the service-owned read policy, object layout, upload policy,
-// submission policy, sweep policy, model gateway, replica bounds, and
-// processing profiles. It embeds the lifecycle
+// messaging block, the BUNREI_JOBS stream's NATS broker, and the BUNREI_WORK
+// stream's NATS work queue) plus the service-owned read policy, object
+// layout, upload policy, submission policy, sweep policy, model gateway,
+// replica bounds, processing profiles, docproc's run settings, and the jobs
+// policy. It embeds the lifecycle
 // Coordinator's configuration by value and untagged, so its
 // shutdown_timeout is a top-level key and ShutdownTimeout a promoted field;
 // Config.Config is that lifecycle block, the one the composition root hands
@@ -32,6 +34,7 @@ type Config struct {
 	Server      web.Config        `json:"server"`
 	Database    database.Config   `json:"database"`
 	Storage     storage.Config    `json:"storage"`
+	Messaging   messaging.Config  `json:"messaging"`
 	NATS        nats.Config       `json:"nats"`
 	NATSQueue   nats.QueueConfig  `json:"nats_queue"`
 	Objects     ObjectsConfig     `json:"objects"`
@@ -42,6 +45,8 @@ type Config struct {
 	Gateway     GatewayConfig     `json:"gateway"`
 	Bounds      BoundsConfig      `json:"bounds"`
 	Profiles    ProfilesConfig    `json:"profiles"`
+	Docproc     DocprocConfig     `json:"docproc"`
+	Jobs        JobsConfig        `json:"jobs"`
 }
 
 // Merge overlays src's set fields onto the receiver, delegating each block
@@ -55,6 +60,7 @@ func (c *Config) Merge(src *Config) {
 	c.Server.Merge(&src.Server)
 	c.Database.Merge(&src.Database)
 	c.Storage.Merge(&src.Storage)
+	c.Messaging.Merge(&src.Messaging)
 	c.NATS.Merge(&src.NATS)
 	c.NATSQueue.Merge(&src.NATSQueue)
 	c.Objects.Merge(&src.Objects)
@@ -65,6 +71,8 @@ func (c *Config) Merge(src *Config) {
 	c.Gateway.Merge(&src.Gateway)
 	c.Bounds.Merge(&src.Bounds)
 	c.Profiles.Merge(src.Profiles)
+	c.Docproc.Merge(&src.Docproc)
+	c.Jobs.Merge(&src.Jobs)
 }
 
 // Finalize finalizes each block under the same prefix, the lifecycle block
@@ -97,6 +105,9 @@ func (c *Config) Finalize(envPrefix string) error {
 	if err := c.Storage.Finalize(envPrefix); err != nil {
 		return fmt.Errorf("storage: %w", err)
 	}
+	if err := c.Messaging.Finalize(envPrefix); err != nil {
+		return fmt.Errorf("messaging: %w", err)
+	}
 	if err := c.NATS.Finalize(envPrefix); err != nil {
 		return err
 	}
@@ -126,6 +137,12 @@ func (c *Config) Finalize(envPrefix string) error {
 	}
 	if err := c.Profiles.Finalize(envPrefix); err != nil {
 		return fmt.Errorf("profiles: %w", err)
+	}
+	if err := c.Docproc.Finalize(envPrefix); err != nil {
+		return fmt.Errorf("docproc: %w", err)
+	}
+	if err := c.Jobs.Finalize(envPrefix); err != nil {
+		return fmt.Errorf("jobs: %w", err)
 	}
 	for _, age := range []struct {
 		key   string

@@ -2,12 +2,13 @@
 //
 //   - [Config] is the root: the library capability blocks (log, server,
 //     go-database's connection block, whose name is required, go-storage's
-//     connection block, whose container is required, and go-messaging's NATS
-//     broker and work-queue blocks, nats and nats_queue, each owning its
-//     stream and requiring its stream name and subjects), the service-owned
-//     object layout, read policy, upload policy, submission policy, sweep
-//     policy, model gateway, replica bounds, and processing profiles, and
-//     the shutdown timeout.
+//     connection block, whose container is required, go-messaging's
+//     messaging block, whose source is required, and its NATS broker and
+//     work-queue blocks, nats and nats_queue, each owning its stream and
+//     requiring its stream name and subjects), the service-owned object
+//     layout, read policy, upload policy, submission policy, sweep policy,
+//     model gateway, replica bounds, processing profiles, docproc's run
+//     settings, and jobs policy, and the shutdown timeout.
 //     The timeout comes from go-core's lifecycle.Config, embedded by value
 //     and untagged, so shutdown_timeout is a top-level key, and Config.Config
 //     is the block the composition root hands the lifecycle Coordinator. Its
@@ -51,6 +52,17 @@
 //     transcription mode and input types, and its settings, which its
 //     Finalize decodes and validates with docinfer's profile package. Root
 //     Finalize checks that each endpoint a profile names is a gateway alias.
+//   - [DocprocConfig] is docproc's run settings, one flat object of
+//     docproc's settings package's keys, merged key by key across the layers
+//     and overridden key by key from <PREFIX>_DOCPROC_<KEY>; its Finalize
+//     decodes them with settings.Decode, naming each refused value's key or
+//     variable, and assembles them into a settings.Run.
+//   - [JobsConfig] is the jobs policy, with its own Merge and Finalize: the
+//     replica's workers, the checkpoint interval, the required work_dir, the
+//     excluded docproc routes, docproc's PostgreSQL index's lease and flush,
+//     and the work and dead-letter worker groups, each a [WorkerConfig].
+//     [JobsEnv] and [WorkerEnv] record the environment-variable names its
+//     Finalize read.
 //   - [Load] reads the layered files, decoding each strictly, and finalizes
 //     the result under the service's env prefix.
 //

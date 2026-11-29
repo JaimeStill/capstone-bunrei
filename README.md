@@ -90,7 +90,7 @@ Configuration layers in a fixed precedence, later sources winning:
 2. `config.<BUNREI_ENV>.json` — the environment overlay; `mise.toml` sets `BUNREI_ENV=local`, which
    activates the committed `config.local.json` (loopback host, debug logging, and the addresses
    of the capstone's development stack: NATS on 4226, `postgres-bunrei` on 5439, and the
-   SeaweedFS S3 gateway on 8335).
+   SeaweedFS S3 gateway on 8335), and the jobs' `work_dir`, `tmp/work`.
 3. `secrets.json`, `secrets.<BUNREI_ENV>.json` — gitignored secret layers, holding the database
    password and the storage key; `secrets.example.json` shows their shape.
 4. `BUNREI_*` environment variables — the final override, each named for its block and key:
@@ -100,6 +100,8 @@ Configuration layers in a fixed precedence, later sources winning:
    - `BUNREI_DATABASE_*`: go-database's PostgreSQL connection (`database`)
    - `BUNREI_STORAGE_*`: go-storage's S3 connection (`storage`), whose container is the bucket
      Bunrei ensures at startup
+   - `BUNREI_MESSAGING_SOURCE`, `BUNREI_MESSAGING_RELAY_POLL`, `BUNREI_MESSAGING_RELAY_TIMEOUT`:
+     go-messaging's `messaging` block, whose source is `bunrei`
    - `BUNREI_NATS_*`, `BUNREI_NATS_QUEUE_*`: go-messaging's NATS broker for the BUNREI_JOBS stream
      (`nats`), and its work queue for the BUNREI_WORK stream (`nats_queue`), each with its own URL
      and owning its stream
@@ -110,11 +112,13 @@ Configuration layers in a fixed precedence, later sources winning:
    - `BUNREI_SWEEP_INTERVAL`, `BUNREI_SWEEP_BATCH`, and `BUNREI_SWEEP_<KEY>_AGE` for `outbox`,
      `inbox`, `index`, `content`, and `input`
    - `BUNREI_READS_DEFAULT_SIZE`, `BUNREI_READS_MAX_SIZE`
-   - `BUNREI_GATEWAY_*`, `BUNREI_BOUNDS_*`, `BUNREI_PROFILES` ([Service configuration](docs/configuration.md))
+   - `BUNREI_GATEWAY_*`, `BUNREI_BOUNDS_*`, `BUNREI_PROFILES`, `BUNREI_DOCPROC_<KEY>`,
+     `BUNREI_JOBS_*` ([Service configuration](docs/configuration.md))
    - `BUNREI_SHUTDOWN_TIMEOUT`
 
-Bunrei owns seven blocks besides `reads`: `objects`, `submissions`, `uploads`, and `sweep` for
-its objects and records, and `gateway`, `bounds`, and `profiles` for processing.
+Bunrei owns nine blocks besides `reads`: `objects`, `submissions`, `uploads`, and `sweep` for
+its objects and records, `gateway`, `bounds`, and `profiles` for processing, and `docproc` and
+`jobs` for running jobs.
 [Service configuration](docs/configuration.md) describes each. The gateway's token is read only
 from `AI_GATEWAY_TOKEN` ([Secrets](#secrets)).
 

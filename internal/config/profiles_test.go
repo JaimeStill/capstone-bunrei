@@ -297,7 +297,7 @@ func TestProfiles_MergeReplacesTheList(t *testing.T) {
 }
 
 func TestConfig_BaseFileServesTheStartingProfile(t *testing.T) {
-	cfg, err := libconfig.Load[config.Config](libconfig.Options{Dir: "../..", SecretsName: "secrets.example.json"})
+	cfg, err := loadDevelopment(t)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}

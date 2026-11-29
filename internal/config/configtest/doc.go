@@ -9,6 +9,8 @@
 //     fields set, for tests that run Finalize themselves
 //   - [Config], a finalized root configuration whose composition performs
 //     no I/O, serving one profile
+//   - [DocprocSettings], docproc's run settings at cmd/docproc's starting
+//     values
 //   - [ProfileSettings], [Aliases], and [Profile], a processing profile's
 //     settings, the gateway aliases they name, and a profile over them
 //   - [ClosedPort], a loopback port a connection attempt is refused on
