@@ -5,10 +5,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os/exec"
 
 	"github.com/standards-lab/docinfer"
 	docinferpg "github.com/standards-lab/docinfer/postgres"
 	"github.com/standards-lab/docinfer/profile"
+	docprocpg "github.com/standards-lab/docproc/postgres"
+	"github.com/standards-lab/docproc/stages"
 	docstorage "github.com/standards-lab/docproc/storage"
 	"github.com/standards-lab/go-ai"
 	"github.com/standards-lab/go-ai/format/completions"
@@ -25,6 +28,7 @@ import (
 
 	"github.com/JaimeStill/capstone-bunrei/internal/config"
 	"github.com/JaimeStill/capstone-bunrei/pipelines"
+	"github.com/JaimeStill/capstone-bunrei/runners"
 )
 
 func defineInfrastructure(g *graph.Graph, n *Nodes) {
@@ -39,6 +43,9 @@ func defineInfrastructure(g *graph.Graph, n *Nodes) {
 	n.WorkQueue = g.Define("work queue", n.newWorkQueue)
 	n.InferenceCache = g.Define("inference cache", n.newInferenceCache)
 	n.Pipelines = g.Define("pipelines", n.newPipelines)
+	n.StageBuilder = g.Define("stage builder", n.newStageBuilder)
+	n.DocprocIndex = g.Define("docproc index", n.newDocprocIndex)
+	n.Runners = g.Define("runners", n.newRunners)
 }
 
 func (n *Nodes) newLifecycleConfig(s *graph.Scope) (lifecycle.Config, error) {
@@ -124,6 +131,43 @@ func (n *Nodes) newPipelines(s *graph.Scope) (*pipelines.Set, error) {
 		Bounds:    bounds,
 		OpenCache: openCache,
 	}), nil
+}
+
+func (n *Nodes) newStageBuilder(*graph.Scope) (runners.StageBuilder, error) {
+	return func(ctx context.Context, opts stages.Options) (stages.Set, error) {
+		return stages.Build(ctx, exec.LookPath, opts)
+	}, nil
+}
+
+func (n *Nodes) newDocprocIndex(s *graph.Scope) (func(context.Context) (runners.Index, error), error) {
+	db := s.Use(n.SQL)
+	jobs := s.Use(n.Config).Jobs
+	return func(ctx context.Context) (runners.Index, error) {
+		return docprocpg.New(ctx, docprocpg.Config{
+			DB:    db,
+			Lease: jobs.IndexLease.Duration(),
+			Flush: *jobs.IndexFlush,
+		})
+	}, nil
+}
+
+func (n *Nodes) newRunners(s *graph.Scope) (*runners.Set, error) {
+	cfg := s.Use(n.Config)
+	set, err := runners.New(runners.Config{
+		Dir:             cfg.Jobs.WorkDir,
+		Run:             cfg.Docproc.Run,
+		Exclude:         cfg.Jobs.Excluded,
+		Build:           s.Use(n.StageBuilder),
+		OpenIndex:       s.Use(n.DocprocIndex),
+		Content:         s.Use(n.Content),
+		Pipelines:       s.Use(n.Pipelines),
+		CheckpointEvery: *cfg.Jobs.CheckpointEvery,
+		Logger:          s.Use(n.Logger),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("jobs: work_dir: %w", err)
+	}
+	return set, nil
 }
 
 type gatewayClients struct {

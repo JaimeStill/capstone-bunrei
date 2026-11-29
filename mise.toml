@@ -86,9 +86,9 @@ description = "Run go vet, the integration and live suites included"
 run = "go vet -tags integration,live ./..."
 
 [tasks.serve]
-description = "Run the service locally, granted AI_GATEWAY_TOKEN, the consumer key it sends the model gateway"
+description = "Create the local work_dir, tmp/work, and run the service locally, granted AI_GATEWAY_TOKEN, the consumer key it sends the model gateway"
 secrets = ["AI_GATEWAY_TOKEN"]
-run = "go run ./cmd/server"
+run = "mkdir -p tmp/work && go run ./cmd/server"
 
 [tasks.test]
 description = "Run the unit tier"

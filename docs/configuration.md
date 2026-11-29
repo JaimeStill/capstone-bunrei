@@ -93,8 +93,9 @@ names no key. Every key but four is required. `concurrency`, `pdf_dpi`, `audio_l
   1; a set value is at least 1.
 - `checkpoint_every` (100) is how many messages pass between a job's checkpoints.
 - `work_dir` is the directory docproc's dispatches work under. It is required and has no default;
-  startup refuses it unset. `config.local.json` names `tmp/work`, and each integration test
-  instance names its own temporary directory.
+  startup refuses it unset or missing, and empties its contents, never the directory itself,
+  before it builds the dispatcher. `config.local.json` names `tmp/work`, which `mise run serve`
+  creates, and each integration test instance names its own temporary directory.
 - `exclude` lists docproc routes the replica builds no stage for, empty by default; startup
   refuses a name that isn't one of docproc's routes. `BUNREI_JOBS_EXCLUDE` separates them with
   commas.

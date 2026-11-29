@@ -24,6 +24,7 @@ import (
 	"github.com/JaimeStill/capstone-bunrei/domain/uploads"
 	"github.com/JaimeStill/capstone-bunrei/internal/config"
 	"github.com/JaimeStill/capstone-bunrei/pipelines"
+	"github.com/JaimeStill/capstone-bunrei/runners"
 )
 
 // App is the application layer: the dependency graph that describes the
@@ -57,7 +58,12 @@ type Nodes struct {
 	// the pipelines call once, when they start. Pipelines is the lookup of
 	// each profile's docinfer pipeline, over the gateway's clients, the
 	// replica's bounds, and that cache; the profiles Use it, so it starts
-	// before the server takes a request.
+	// before the server takes a request. StageBuilder builds docproc's
+	// stages over the host's tools, and DocprocIndex is the opener of
+	// docproc's PostgreSQL index on the sql. Runners is each profile's
+	// docinfer job runner over one dispatcher on the work_dir, the stages,
+	// that index, and the content, built at Start once the pipelines have
+	// started; it is one of [App.Roots] until a worker Uses it.
 	LifecycleConfig *graph.Node[lifecycle.Config]
 	Logger          *graph.Node[*slog.Logger]
 	Database        *graph.Node[*database.DB]
@@ -69,6 +75,9 @@ type Nodes struct {
 	WorkQueue       *graph.Node[*nats.Queue]
 	InferenceCache  *graph.Node[func(context.Context) (docinfer.Cache, error)]
 	Pipelines       *graph.Node[*pipelines.Set]
+	StageBuilder    *graph.Node[runners.StageBuilder]
+	DocprocIndex    *graph.Node[func(context.Context) (runners.Index, error)]
+	Runners         *graph.Node[*runners.Set]
 
 	// Admin (admin.go): the schema is one of [App.Roots] until a domain
 	// node Uses it, and the server orders itself after it, so the schema
@@ -140,13 +149,13 @@ func (a *App) Nodes() Nodes { return a.nodes }
 // service starts from: the server, which reaches the router, the readiness,
 // the logger, the writer node, the config node, and through the routes the
 // domain nodes and the infrastructure they Use, the pipelines among them;
-// the reactors group, whose members no Use reaches; and the schema, which
-// reaches the database.
+// the reactors group, whose members no Use reaches; the schema, which
+// reaches the database; and the runners, which no Use reaches yet.
 // [App.Run] builds this set plus the lifecycle config node the Coordinator
 // is configured from.
 func (a *App) Roots() []graph.Ref {
 	n := a.nodes
-	return []graph.Ref{n.Server, n.Reactors, n.Schema}
+	return []graph.Ref{n.Server, n.Reactors, n.Schema, n.Runners}
 }
 
 // Run runs the service as a web.Service over [App.Roots] until ctx ends,

@@ -7,7 +7,8 @@
 //     and the services the application is composed on: the logger, the
 //     PostgreSQL pool, the object store, the content and input stores
 //     over it, the JetStream job journal and work queue, the opener of
-//     docinfer's cache, and the pipelines of the processing profiles;
+//     docinfer's cache, the pipelines of the processing profiles, docproc's
+//     stage builder, the opener of docproc's index, and the job runners;
 //   - admin.go: defineAdmin, the administrative services, and their /admin
 //     mount;
 //   - domain.go: defineDomain, the domain services, and their /api mount;
@@ -29,7 +30,8 @@
 // and cannot fail. [App.Graph] and [App.Nodes] publish the graph and its
 // handles, so a caller can Observe or Replace a node before Run. [App.Run]
 // is the hot start plus shutdown: it runs a go-web-sdk web.Service, which
-// builds [App.Roots], the server, the reactors group, and the schema, plus
+// builds [App.Roots], the server, the reactors group, the schema, and the
+// runners, plus
 // the lifecycle config node, hands the System to go-core's lifecycle
 // Coordinator, and returns the process exit code. A constructor's error
 // fails the Build, and Run writes "service failed: " and the error, which
@@ -101,6 +103,25 @@
 // profile and the capability; the node joins no readiness check. The
 // profiles node Uses it, so it sits in a layer below the server, and no
 // request is taken before every pipeline is built.
+//
+// The runners node is the root-level runners package's Set: each
+// processing profile's docinfer job.Runner, looked up by its versioned
+// name, over one docproc dispatcher. Its constructor refuses a jobs block
+// work_dir that doesn't exist, naming it, so the Build fails before
+// anything starts. It Uses the pipelines, the content, the stage builder,
+// which builds docproc's stages with stages.Build over the host's tools
+// found by exec.LookPath, and the docproc index, the opener of
+// docproc/postgres's Index on the sql with the jobs block's index_lease
+// and index_flush. Its Start, after the pipelines', empties work_dir's
+// contents, never the directory; builds the stages from the docproc
+// block's assembled run settings with the jobs block's excluded routes and
+// an empty tool Env; logs the stage table, a "docproc tool" record per
+// tool and a "docproc stage" record per route; opens the index; builds the
+// dispatcher on work_dir under the run settings' limits, release bound,
+// and content writes; and builds one runner per pipeline with the jobs
+// block's checkpoint_every. It requires no route: a route whose tools are
+// missing has no processor. Its Shutdown closes the index, and it joins no
+// readiness check. No worker Uses it yet, so it is one of [App.Roots].
 //
 // An auth client joins as the service grows, its own node, with any order
 // it needs declared on its Define line. A service whose value implements
