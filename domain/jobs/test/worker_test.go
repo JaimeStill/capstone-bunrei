@@ -411,7 +411,7 @@ func TestWorker_RunsASubmittedDocumentToCompleted(t *testing.T) {
 	completed := es[len(es)-1]
 	causedBy(t, completed, startedEvent.ID)
 	m := decodeData[client.Manifest](t, completed)
-	if want := tally(es); m.Batches == 0 || m.Batches != want.Batches || m.Chunks != want.Chunks || m.Digest != want.Digest {
+	if want := tally(t, es); m.Batches == 0 || m.Batches != want.Batches || m.Chunks != want.Chunks || m.Digest != want.Digest {
 		t.Errorf("manifest = %d batches, %d chunks, digest %s; want the tally of the batches appended, %+v", m.Batches, m.Chunks, m.Digest, want)
 	}
 	if len(m.Attempts) != 1 || m.Attempts[0].Done == nil {
@@ -443,16 +443,14 @@ func TestWorker_AnAttemptAppendsOnItsHeldFold(t *testing.T) {
 	}
 }
 
-func tally(es []event.Event) client.Manifest {
-	var t client.Tally
+func tally(t *testing.T, es []event.Event) client.Manifest {
+	t.Helper()
+	var tally client.Tally
 	for _, e := range ofType(es, client.TypeBatch) {
-		var b docinfer.Batch
-		if err := json.Unmarshal(e.Data, &b); err != nil {
-			return client.Manifest{Digest: "undecodable batch " + e.ID}
-		}
-		t.Add(b.Digest(), len(b.Chunks))
+		b := decodeData[docinfer.Batch](t, e)
+		tally.Add(b.Digest(), len(b.Chunks))
 	}
-	return t.Manifest()
+	return tally.Manifest()
 }
 
 func index(es []event.Event, id string) int {
@@ -461,8 +459,10 @@ func index(es []event.Event, id string) int {
 
 func TestWorker_EveryContentUpdateBecomesAnEventCausedByItsPart(t *testing.T) {
 	f := newWorkFixture(t)
-	f.world = map[string]string{"child.txt": "the child's text\nwarn inside", "grandchild.txt": "the grandchild's text"}
-	f.world["child.txt"] += "\nfile grandchild.txt"
+	f.world = map[string]string{
+		"child.txt":      "the child's text\nwarn inside\nfile grandchild.txt",
+		"grandchild.txt": "the grandchild's text",
+	}
 	id := f.enqueue(t, "warn careful\nfile child.txt\nthe input's text", client.Queued{Profile: served, Extract: echo, Document: echo}, true)
 
 	out := f.deliver(t, f.worker(t), 1)
@@ -531,7 +531,7 @@ func TestWorker_EveryContentUpdateBecomesAnEventCausedByItsPart(t *testing.T) {
 		inf := decodeData[docinfer.Inference](t, e)
 		causedBy(t, e, parts[inf.Part])
 		if inf.Scope == docinfer.ScopeDocument {
-			document = inf.Part == input && index(es, e.ID) > index(es, parts[input])
+			document = document || inf.Part == input && index(es, e.ID) > index(es, parts[input])
 		}
 	}
 	if !document {
@@ -557,7 +557,7 @@ func TestWorker_EveryContentUpdateBecomesAnEventCausedByItsPart(t *testing.T) {
 	}
 
 	m := decodeData[client.Manifest](t, completed)
-	if want := tally(es); m.Batches != want.Batches || m.Chunks != want.Chunks || m.Digest != want.Digest {
+	if want := tally(t, es); m.Batches != want.Batches || m.Chunks != want.Chunks || m.Digest != want.Digest {
 		t.Errorf("manifest = %d batches, %d chunks, digest %s; want the tally of the batches appended, %+v", m.Batches, m.Chunks, m.Digest, want)
 	}
 	d := m.Attempts[0].Done
