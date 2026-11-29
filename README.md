@@ -86,11 +86,11 @@ exit, so a developer's stack and data are never touched. [Compose](compose/READM
 
 Configuration layers in a fixed precedence, later sources winning:
 
-1. `config.json` — the base file, every knob at its default.
+1. `config.json` — the base file, every default; `jobs.work_dir` has none.
 2. `config.<BUNREI_ENV>.json` — the environment overlay; `mise.toml` sets `BUNREI_ENV=local`, which
-   activates the committed `config.local.json` (loopback host, debug logging, and the addresses
-   of the capstone's development stack: NATS on 4226, `postgres-bunrei` on 5439, and the
-   SeaweedFS S3 gateway on 8335), and the jobs' `work_dir`, `tmp/work`.
+   activates the committed `config.local.json`: the loopback host, debug logging, the addresses of
+   the capstone's development stack (NATS on 4226, `postgres-bunrei` on 5439, and the SeaweedFS
+   S3 gateway on 8335), and `tmp/work` as the `jobs` block's `work_dir`.
 3. `secrets.json`, `secrets.<BUNREI_ENV>.json` — gitignored secret layers, holding the database
    password and the storage key; `secrets.example.json` shows their shape.
 4. `BUNREI_*` environment variables — the final override, each named for its block and key:

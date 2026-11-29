@@ -58,11 +58,10 @@ not one of the gateway's aliases.
 
 ## Messaging
 
-`messaging` is go-messaging's block: `source`, the CloudEvents source of every event Bunrei
-records and enqueues, `bunrei` for every replica (`BUNREI_MESSAGING_SOURCE`), and the outbox
-relay's `relay_poll` (250ms) and `relay_timeout` (10s), overridden by
-`BUNREI_MESSAGING_RELAY_POLL` and `BUNREI_MESSAGING_RELAY_TIMEOUT`. Startup refuses an unset
-source.
+`messaging` is go-messaging's block. `source` is the CloudEvents source of every event Bunrei
+records and enqueues, `bunrei` for every replica, overridden by `BUNREI_MESSAGING_SOURCE`; startup
+refuses it unset. `relay_poll` (250ms) and `relay_timeout` (10s) configure the outbox relay,
+overridden by `BUNREI_MESSAGING_RELAY_POLL` and `BUNREI_MESSAGING_RELAY_TIMEOUT`.
 
 ## Docproc
 
@@ -79,18 +78,18 @@ Each layer's block merges onto the one beneath it key by key, so an overlay or s
 only the keys it changes, and a key set to `null` is unset. `BUNREI_DOCPROC_<KEY>`, the key
 upper-cased, overrides each key: its value is read as JSON, or as a JSON string when it isn't
 JSON, so `BUNREI_DOCPROC_MAX_PARTS=5000` sets a number and `BUNREI_DOCPROC_UNIT_TIMEOUT=10m` the
-string `"10m"`. Startup decodes the result with docproc's `settings.Decode` and refuses what it
-refuses, naming the key, or the variable a refused value came from, and refusing a variable that
-names no key. Every key but four is required. `concurrency`, `pdf_dpi`, `audio_limit`, and
-`output_writes` may be omitted, which takes docproc's defaults (1, 150 DPI, 30s, and 1); set to 0,
-`concurrency`, `pdf_dpi`, and `output_writes` are refused.
+string `"10m"`. Startup decodes the result with docproc's `settings.Decode` and refuses a value
+it refuses, naming the key, or the variable when the value came from one; startup also refuses a
+variable that names no key. Every key is required except `concurrency`, `pdf_dpi`, `audio_limit`,
+and `output_writes`, which take docproc's defaults (1, 150 DPI, 30s, and 1) when omitted. Startup
+refuses 0 for `concurrency`, `pdf_dpi`, or `output_writes`.
 
 ## Jobs
 
 `jobs` sets how a replica runs jobs, each key overridden by `BUNREI_JOBS_<KEY>`:
 
-- `workers` is how many jobs the replica runs at once, by default half of `GOMAXPROCS`, at least
-  1; a set value is at least 1.
+- `workers` is how many jobs the replica runs at once: by default half of `GOMAXPROCS`, at least
+  1. A set value must be at least 1.
 - `checkpoint_every` (100) is how many messages pass between a job's checkpoints.
 - `work_dir` is the directory docproc's dispatches work under. It is required and has no default;
   startup refuses it unset or missing, and empties its contents, never the directory itself,
@@ -101,16 +100,19 @@ names no key. Every key but four is required. `concurrency`, `pdf_dpi`, `audio_l
   commas.
 - `index_lease` (2m) and `index_flush` (256) are docproc's PostgreSQL index's claim lease and how
   many log items a claim buffers before it writes them.
-- `work_worker` is the work queue's worker group: `max_deliver` (5), the attempts on one job;
+- `work_worker` sets the work queue's worker group: `max_deliver` (5), the attempts on one job;
   `ack_wait` (30s), how long a delivery lasts with no successful extension; and `backoff` (30s,
-  2m, 10m), the wait after each failed attempt, the last repeated. `dead_letter_worker` is the
-  dead-letter worker's: `max_deliver` (10), `ack_wait` (30s), and `backoff` (10s, 1m). Their
-  variables are `BUNREI_JOBS_WORK_WORKER_<KEY>` and `BUNREI_JOBS_DEAD_LETTER_WORKER_<KEY>`, a
-  backoff's durations separated by commas. Each replica runs `workers` members of the work
-  worker group, which dead-letters a job onto the `nats_queue` block's `dead_letter` subject, and
-  one member of the dead-letter worker group, which takes that subject and parks its own dead
-  letters on it plus `.parked`. Startup refuses an `ack_wait` of 1m59.75s or more, past the work
-  queue's deduplication window less its acknowledgement margin.
+  2m, 10m), the wait after each failed attempt, the last repeated. The group dead-letters a job
+  onto the `nats_queue` block's `dead_letter` subject.
+- `dead_letter_worker` sets the dead-letter worker group, which takes that subject:
+  `max_deliver` (10), `ack_wait` (30s), and `backoff` (10s, 1m). The group parks its own dead
+  letters on the same subject plus `.parked`.
+
+`BUNREI_JOBS_WORK_WORKER_<KEY>` and `BUNREI_JOBS_DEAD_LETTER_WORKER_<KEY>` override the two
+groups' keys, a backoff's durations separated by commas. Each replica runs `workers` members of
+the work worker group and one member of the dead-letter worker group. Startup refuses an
+`ack_wait` of 1m59.75s or more, past the work queue's deduplication window less its
+acknowledgement margin.
 
 ### Sizing `work_dir`
 
