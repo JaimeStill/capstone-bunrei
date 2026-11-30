@@ -6,8 +6,8 @@ files and records into metadata, extracted text, inferences, chunks, and embeddi
 docinfer, and go-ai through Torii, and emits them as ordered events closed by a manifest, leaving
 the source untouched.
 
-It is generated from go-web-sdk-template. Its goal, `capstone.data-intelligence.bunrei`, lives in the coordinator's
-roadmap, and its record is [`goals/capstone.data-intelligence.bunrei.md`](goals/capstone.data-intelligence.bunrei.md). The capstone's
+It is generated from go-web-sdk-template. Its goal, `capstone.data-intelligence.bunrei`, has synced, and
+what it left is the coordinator's `standards-lab/roadmap/bunrei-backlog.toml`. The capstone's
 architecture and scope are `standards-lab/context/data-intelligence.md`, and its design detail
 `standards-lab/docs/data-intelligence.md`.
 
