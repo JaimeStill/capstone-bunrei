@@ -1,8 +1,8 @@
 # goal · capstone.data-intelligence.bunrei
 
-- **State:** building
-- **Task:** foundation-notes
-- **Branch:** foundation-notes
+- **State:** idle
+- **Task:** none
+- **Branch:** none
 
 ## Tasks
 
@@ -22,55 +22,7 @@
 14. [x] prompts
 15. [x] event-stream
 16. [x] tool-packaging
-17. [ ] foundation-notes
-
-## Task brief · foundation-notes
-
-**Problem**
-
-`.foundation` designed the protocol and upload contracts in the root's notes, but Bunrei's context
-README doesn't point to them, so a reader of the capability map can't find the contract an entry
-builds or learn that go-web-sdk's handler serves the upload protocol. The map also still marks
-metadata capture planned, though metadata records reach consumers as output events. Bunrei's
-currency reports the client module's docproc trailing. This is the goal's last task.
-
-**Behaviors**
-
-1. **Bunrei is current.** Bunrei's currency exits 0: the client module requires docproc v0.12.0,
-   and the client changelog lists it under Unreleased. No client tag is cut.
-2. **"Protocol and client module" cites the root's `protocol` note**,
-   `capstone-data-intelligence/context/protocol.md`, in the README's backticked style.
-3. **"Chunked upload" cites the root's `upload` note**,
-   `capstone-data-intelligence/context/upload.md`, and says go-web-sdk's upload handler, mounted by
-   Bunrei at `/api/uploads`, serves the protocol.
-4. **"Metadata capture" is marked built.** docproc's format stages capture metadata and Bunrei
-   parses no format; each record reaches consumers as a `bunrei.job.output` event, citing the root's
-   `events` note's "Metadata outputs". The entry no longer points at the goal's roadmap file.
-
-**Test seams**
-
-- `mise run currency`, exiting 0.
-- `mise run check`, with lint-context and lint-references passing over the README.
-
-**Slices**
-
-1. **Upgrade:** client/go.mod takes docproc v0.12.0, with its Unreleased changelog line; done when
-   currency exits 0 and the check passes.
-2. **The README:** behaviors 2–4.
-
-**Out of scope**
-
-- A client release.
-- Editing the root's notes, which the sync's pending edits carry.
-- Any other capability-map entry.
-
-**Door**
-
-Two-way: a dependency bump and prose, no tag.
-
-## Progress
-
-slices 2/2 committed · standards ✓ (no changes) · spec ✓ (no gaps) · editor ✓
+17. [x] foundation-notes
 
 ## Decisions
 
