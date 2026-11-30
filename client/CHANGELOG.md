@@ -8,6 +8,10 @@ sub-module only; the service at the repository root is not released as a module.
 
 ## [Unreleased]
 
+### Changed
+
+- The module requires docproc v0.12.0.
+
 ## [v0.4.0] - 2026-11-29
 
 ### Added

@@ -22,116 +22,7 @@
 14. [x] prompts
 15. [x] event-stream
 16. [x] tool-packaging
-17. [ ] foundation-notes
-
-## Task brief · tool-packaging
-
-**Problem**
-
-Bunrei has no image, so a replica runs only on a host with docproc's tools installed. docproc runs
-soffice only in a docker container, so an image without the host's socket has no office route
-(docx included) and no vision-converted route. Startup requires no route, so a missing tool shows
-up only as unprocessed parts in each job. Checkpoint resume is proven only at the unit tier,
-because the integration tier lacks docproc-mail. Showcase `services` waits on this image.
-
-**Behaviors**
-
-1. **docproc can run soffice through the exec runner.**
-   - A `stages.Options` setting makes `Build` look soffice up on PATH and run it through the exec
-     runner, under the same bounds as every other exec-run tool. Docker is never looked up for it.
-   - Unset, soffice runs in `picture.LibreOfficeImage` as today; cmd/docproc is unchanged.
-   - The stage rows name soffice's path as its source.
-   - docproc's README describes the setting, and corrects the claim that `stages.Build` runs
-     ffmpeg/ffprobe in `audio.FFmpegImage` (it runs them only through the exec runner).
-   - docproc v0.12.0 releases it, with a changelog entry.
-2. **Bunrei runs every tool through the exec runner**, soffice included, on docproc v0.12.0.
-3. **Startup requires every route not in `jobs.exclude`.**
-   - Startup refuses when a route has no processor, naming each missing route with its stage
-     row's reason.
-   - An excluded route may be absent.
-4. **Bunrei's image holds every tool docproc's routes need.**
-   - It builds on `debian:13.8-slim` (glibc 2.41).
-   - Debian packages: poppler-utils, ImageMagick 7.1, Ghostscript, qpdf, and util-linux's
-     `prlimit`. LibreOffice 26.8.3 comes from trixie-backports, which is used for nothing else.
-   - ffmpeg and ffprobe come from `COPY --from=mwader/static-ffmpeg:9.1`, and 7zz from 7-Zip's
-     26.06 release tarball.
-   - docproc-ooxml, docproc-mail, and docproc-onenote are fetched by their `tools/<format>/v*`
-     tags, never latest, each verified against its release's SHA256SUMS.
-   - The image builds for the target architecture, amd64 or arm64.
-   - Every tool meets docproc's stated minimum.
-5. **The image runs as a fixed non-root user**, and the tools run as that user.
-   - The image carries the base configuration and no secrets.
-   - A deployment supplies the database password, the storage key, and `AI_GATEWAY_TOKEN` through
-     the environment.
-6. **One volume per replica.**
-   - The image declares it and sets both `TMPDIR` and `jobs.work_dir` to it.
-   - Startup empties `work_dir`, which also reclaims a killed replica's tool scratch.
-7. **Every image pin is under currency.**
-   - Bunrei's currency reports each trailing `FROM` line and build-argument pin of the service
-     Dockerfile: the base, the builder, the static ffmpeg image, 7zz, and each docproc-* tool tag.
-   - Bunrei's upgrade moves each of them.
-8. **docproc-mail is a pinned tool of Bunrei's**, by the `tools/mail/v` tag prefix, so the check and
-   the integration tier have it on PATH.
-9. **A killed replica's mail-store job resumes from its checkpoint.** When a job on an mbox is
-   killed after a checkpoint, another replica finishes it from that checkpoint, and the messages
-   before the checkpoint aren't dispatched again.
-10. **The image tier proves the image.**
-    - It starts the image against the compose stack with a stand-in gateway.
-    - Every route is wired at startup, and one input per route reaches `completed`.
-    - soffice converts under the 2 GiB `RLIMIT_AS`, and Debian's ImageMagick reads the picture
-      formats docproc converts.
-    - CI runs the tier on push to main and on demand.
-11. **The documentation covers running the image.**
-    - Its volume and how to size it, its environment, and its secrets.
-    - Sizing a replica's memory from docproc's limits and peak measurements.
-    - The startup refusal.
-    - The capability map marks the tool image as built.
-
-**Test seams**
-
-- docproc unit: `stages.Build` with the setting, through a recording lookup. soffice is looked up
-  on PATH and docker never is; with the setting unset, the container is kept.
-- docproc integration: one real soffice conversion through the exec runner.
-- Bunrei unit: startup over a fake stage builder. A missing route that isn't excluded is refused
-  with its reason, and an excluded one is allowed.
-- Bunrei integration: the killed-replica mbox job, observed on the job's subject and in the
-  gateway's requests.
-- Bunrei image tier: the startup log, and one job per route through the API.
-- Bunrei currency, run against a Dockerfile pin set that trails its latest versions.
-
-**Slices**
-
-1. **docproc: soffice through the exec runner.** The setting and its tests, the README (the setting
-   and the corrected ffmpeg sentence), and the v0.12.0 changelog entry.
-2. **Bunrei: exec-run soffice and required routes.** Bunrei builds against docproc's branch through
-   a temporary replace until v0.12.0 is tagged. The harness excludes the routes its host lacks.
-3. **docproc-mail and checkpoint resume.** The mise pin and the killed-replica mbox test; the
-   harness stops excluding the mail route.
-4. **The image.** The Dockerfile for behaviors 4–6, and currency and upgrade reading its pins.
-   Demonstrated by a build whose startup wires every route.
-5. **The image tier.** `mise run image`, one input per route, and its CI job. A soffice failure at
-   2 GiB stops the slice and escalates.
-6. **Documentation**, for behavior 11.
-
-**Out of scope**
-
-- Publishing the image (registry, service tag, multi-arch push), which goes to the backlog.
-- A musl docproc-ooxml, and any base other than Debian 13 slim.
-- A cmd/docproc variable for the soffice setting.
-- The docker runner and mounting the host's socket.
-- Replica count and orchestration, which belong to showcase `services`.
-- Re-measuring tool peaks beyond soffice's 2 GiB proof.
-- Mikoshi's image.
-
-**Door**
-
-docproc's `v0.12.0` tag is one-way: it reaches the module proxy and every module that requires
-docproc. Everything else is two-way. The image is built, not published; the refusal loosens
-through `jobs.exclude`; and nothing changes a schema.
-
-**Release**
-
-- docproc: `v0.12.0`
+17. [x] foundation-notes
 
 ## Decisions
 
@@ -204,8 +95,6 @@ through `jobs.exclude`; and nothing changes a schema.
 - event-stream: everything that crosses Bunrei's boundary lives in `client`, including the event
   type and extension names and the manifest tally, and `domain/jobs` keeps no copy. The check
   fails when `client` requires the root module.
-- event-stream: each profile keeps its docinfer `batch_bytes`, and startup refuses a value over
-  768 KiB. Rejected: one value shared by all profiles.
 - event-stream: a consumer reads a job in order through `Journal.Read` and `Journal.Follow` on
   that job's subject. Mikoshi's `ingest` follows each job it submits. No go-messaging work is
   needed.

@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/standards-lab/docinfer v0.7.0
-	github.com/standards-lab/docproc v0.11.0
+	github.com/standards-lab/docproc v0.12.0
 	github.com/standards-lab/go-web-sdk v0.20.0
 )
 
