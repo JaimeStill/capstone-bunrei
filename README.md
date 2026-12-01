@@ -169,6 +169,8 @@ Bunrei's root module builds against the client in this repository through `repla
 in its `go.mod`, which never reaches a caller: a caller requires the published tag, never a
 `replace`. The client's `go.mod` has no `replace` and does not require the root module.
 
+The [service image](docs/image.md#publishing-it) releases by `image/v*` tag.
+
 ## Building out the service
 
 The composition root, `internal/app`, is laid out as one file per layer of the architecture,

@@ -22,6 +22,14 @@ through soffice under the base configuration's `soffice_memory` bound, and a hos
 references name files in the image and a listener in the test process, renders all white with the
 listener never reached. CI runs it on push to main and on demand, as it runs the integration tier.
 
+## Publishing it
+
+Each `image/v*` tag, `image/v0.1.0` and on, publishes the image to
+`ghcr.io/jaimestill/capstone-bunrei` for linux/amd64 only, and cuts a GitHub release from the
+image's own [changelog](../image/CHANGELOG.md). The release workflow tags the image with the
+version, such as `0.1.0`, and, unless the version is a prerelease, with its major and minor,
+`0.1`, and `latest`.
+
 ## What it holds
 
 | Tools | Where they come from |
