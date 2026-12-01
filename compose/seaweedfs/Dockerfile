@@ -2,7 +2,7 @@
 # admin/secret.
 # See compose/README.md
 # See architecture/principles/development-secrets.md
-FROM chrislusf/seaweedfs:4.55
+FROM chrislusf/seaweedfs:4.56
 
 ENV AWS_ACCESS_KEY_ID=admin \
     AWS_SECRET_ACCESS_KEY=secret
