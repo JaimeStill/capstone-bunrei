@@ -14,9 +14,9 @@ require (
 	github.com/standards-lab/go-core v0.14.0
 	github.com/standards-lab/go-database v0.13.0
 	github.com/standards-lab/go-database/postgres v0.7.0
-	github.com/standards-lab/go-messaging v0.8.0
-	github.com/standards-lab/go-messaging/nats v0.8.0
-	github.com/standards-lab/go-messaging/postgres v0.6.0
+	github.com/standards-lab/go-messaging v0.9.0
+	github.com/standards-lab/go-messaging/nats v0.9.0
+	github.com/standards-lab/go-messaging/postgres v0.7.0
 	github.com/standards-lab/go-storage v0.8.0
 	github.com/standards-lab/go-storage/s3 v0.3.0
 	github.com/standards-lab/go-web-sdk v0.20.0

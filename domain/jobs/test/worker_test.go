@@ -1081,7 +1081,7 @@ func TestWorker_ACancelDuringTheRunEndsItCancelled(t *testing.T) {
 		if text != "message 2" {
 			return nil
 		}
-		if err := jobs.New(f.broker, jobs.Options{}).Cancel(ctx, id); err != nil {
+		if err := jobs.New(f.broker, jobs.Options{}).Cancel(t.Context(), id); err != nil {
 			t.Errorf("CancelJob: %v", err)
 		}
 		select {
