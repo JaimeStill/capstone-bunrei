@@ -7,6 +7,20 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 
 ## [Unreleased]
 
+## [v0.1.1] - 2026-12-02
+
+### Changed
+
+- Bunrei requires go-ai v0.7.0, whose chat-mode transcription sends the instruction before the
+  audio, so a recording with no speech no longer transcribes as an echo of the instruction.
+- Bunrei requires docinfer v0.8.0, whose transcription cache key is at request version 4 and keys
+  go-ai's default instruction when the prompt is empty, so every transcript cached before misses
+  once and is transcribed again.
+- Bunrei requires docproc v0.13.0, which adds `route.MediaType`.
+- Bunrei requires go-web-sdk v0.21.0, whose upload handler accepts an upload creation with no
+  Content-Type, recording it as `application/octet-stream`; a malformed Content-Type is still
+  refused with 415.
+
 ## [v0.1.0] - 2026-12-01
 
 ### Added
@@ -16,5 +30,6 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   on port 8080.
 - The tags `0.1.0`, `0.1`, and `latest`.
 
-[Unreleased]: https://github.com/JaimeStill/capstone-bunrei/compare/image/v0.1.0...HEAD
+[Unreleased]: https://github.com/JaimeStill/capstone-bunrei/compare/image/v0.1.1...HEAD
+[v0.1.1]: https://github.com/JaimeStill/capstone-bunrei/compare/image/v0.1.0...image/v0.1.1
 [v0.1.0]: https://github.com/JaimeStill/capstone-bunrei/releases/tag/image/v0.1.0
