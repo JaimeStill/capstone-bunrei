@@ -20,6 +20,8 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 - Bunrei requires go-web-sdk v0.21.0, whose upload handler accepts an upload creation with no
   Content-Type, recording it as `application/octet-stream`; a malformed Content-Type is still
   refused with 415.
+- Bunrei requires go-core v0.15.0, and go-messaging and its `nats` provider v0.10.0, under which
+  a follow on a deleted or recreated stream ends with `ErrStreamReplaced` instead of retrying.
 
 ## [v0.1.0] - 2026-12-01
 
