@@ -7,6 +7,13 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 
 ## [Unreleased]
 
+### Changed
+
+- Bunrei is built with Go 1.27.5.
+- Bunrei requires go-messaging's `nats` provider v0.10.1, under which a follow waiting on a deleted
+  or recreated stream ends within a few seconds, and a worker whose stream was deleted and created
+  again re-creates its consumer instead of failing the service.
+
 ## [v0.1.1] - 2026-12-02
 
 ### Changed
