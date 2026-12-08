@@ -46,7 +46,7 @@ from trixie.
 
 The Dockerfile holds every pin: the base and build images, the ffmpeg image, and the 7-Zip and
 docproc tool versions. `mise run currency` reports each pin behind its latest, and
-`mise run upgrade` raises them, except a pin that the `HOLDS` list in `mise.toml` holds.
+`mise run upgrade` raises each one that the `HOLDS` list in `mise.toml` doesn't hold.
 
 ## Running it
 

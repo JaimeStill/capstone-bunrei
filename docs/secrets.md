@@ -27,7 +27,6 @@ configured dimensions. With `AI_GATEWAY_TOKEN` unset, it skips. A gateway that r
 listing's status, such as `401 Unauthorized`. The check vets and lints the test under its tag
 but never runs it, and no CI job runs it.
 
-`mise run check` runs [`scripts/check/secrets.sh`](../scripts/check/secrets.sh), the `lint-secrets`
-that the principle's [Adding secrets to a
-repository](https://github.com/standards-lab/architecture/blob/main/principles/development-secrets.md#adding-secrets-to-a-repository)
-defines.
+`mise run check` runs [`scripts/check/secrets.sh`](../scripts/check/secrets.sh), which
+applies the `lint-secrets` rules that the principle lists under [Adding secrets to a
+repository](https://github.com/standards-lab/architecture/blob/main/principles/development-secrets.md#adding-secrets-to-a-repository).
