@@ -1,7 +1,7 @@
 # Bunrei's service image: the server, its base configuration, and every tool docproc's routes run.
 # See architecture/principles/minimal-footprint.md
 # See architecture/principles/rolling-currency.md
-FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie AS build
 ARG TARGETOS TARGETARCH
 WORKDIR /src/bunrei
 COPY go.mod go.sum ./

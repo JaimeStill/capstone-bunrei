@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # currency reports every dependency, toolchain, and pin that trails its latest
-# release, one line each, and exits non-zero when it reports any. It reads the
-# network and writes nothing. Run it through `mise run currency`. The actions it
-# checks are those of the project root's workflows and, when the repository nests
-# the project in a subdirectory, of the git top-level's. An image pin is a compose
-# or CI image: line, a compose service's Dockerfile FROM line, or one of the root
-# Dockerfile's image pins, compared with the highest release tag as the rolling
-# currency principle defines one; the root Dockerfile's release pins are compared
-# as scripts/dockerfile-pins.sh defines them.
+# release, one line each, a pin the HOLDS list names as held with its reason, and
+# exits non-zero when it reports any that is not held. It reads the network and
+# writes nothing. Run it through `mise run currency`. The actions it checks are
+# those of the project root's workflows and, when the repository nests the project
+# in a subdirectory, of the git top-level's. An image pin is a compose or CI image:
+# line, a compose service's Dockerfile FROM line, or one of the root Dockerfile's
+# image pins, compared with the highest release tag as the rolling currency
+# principle defines one; the root Dockerfile's release pins are compared as
+# scripts/dockerfile-pins.sh defines them, and scripts/holds.sh reads the HOLDS
+# list.
 #
 # Each scan captures its command's output in a variable before reading it, so
 # under set -e a scan command that fails (a go list missing a go.sum entry)
@@ -16,12 +18,19 @@
 set -euo pipefail
 cd "$MISE_PROJECT_ROOT"
 source scripts/dockerfile-pins.sh
+source scripts/holds.sh
 export GOWORK=off
 
 stale=0
 report() {
-	echo "$1"
-	stale=1
+	local where=$1 item=$2 pin=$3 latest=$4 reason
+	reason=$(held "$item" "$pin")
+	if [ -n "$reason" ]; then
+		echo "$where: $item $pin -> $latest held: $reason"
+	else
+		echo "$where: $item $pin -> $latest"
+		stale=1
+	fi
 }
 
 matches() {
@@ -36,12 +45,12 @@ matches() {
 }
 
 report_outdated_requirements() {
-	local mod=$1 updates line
+	local mod=$1 updates path pin latest
 	updates=$(cd "$mod" && go list -m -u -f \
-		'{{if and (not .Main) (not .Indirect) .Update}}{{.Path}} {{.Version}} -> {{.Update.Version}}{{end}}' all)
-	while read -r line; do
-		if [ -n "$line" ]; then
-			report "$mod/go.mod: $line"
+		'{{if and (not .Main) (not .Indirect) .Update}}{{.Path}} {{.Version}} {{.Update.Version}}{{end}}' all)
+	while read -r path pin latest; do
+		if [ -n "$path" ]; then
+			report "$mod/go.mod" "$path" "$pin" "$latest"
 		fi
 	done <<<"$updates"
 }
@@ -49,16 +58,16 @@ report_outdated_requirements() {
 report_outdated_go_directive() {
 	local mod=$1 go_minor=$2 directive
 	directive=$(cd "$mod" && go mod edit -json | jq -r .Go | cut -d. -f1,2)
-	[ "$directive" = "$go_minor" ] || report "$mod/go.mod: go $directive -> go $go_minor"
+	[ "$directive" = "$go_minor" ] || report "$mod/go.mod" go "$directive" "$go_minor"
 }
 
 report_outdated_mise_tools() {
-	local outdated line
+	local outdated tool pin latest
 	outdated=$(mise outdated --bump --local --json |
-		jq -r 'to_entries[] | "\(.key) \(.value.requested) -> \(.value.bump)"')
-	while read -r line; do
-		if [ -n "$line" ]; then
-			report "mise.toml: $line"
+		jq -r 'to_entries[] | "\(.key) \(.value.requested) \(.value.bump)"')
+	while read -r tool pin latest; do
+		if [ -n "$tool" ]; then
+			report mise.toml "$tool" "$pin" "$latest"
 		fi
 	done <<<"$outdated"
 }
@@ -81,7 +90,7 @@ report_outdated_actions() {
 		pin=${uses#*@}
 		repo=$(echo "$action" | cut -d/ -f1,2)
 		latest=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
-		[ "$pin" = "$latest" ] || report ".github/workflows: $action $pin -> $latest"
+		[ "$pin" = "$latest" ] || report .github/workflows "$action" "$pin" "$latest"
 	done
 }
 
@@ -90,7 +99,7 @@ report_outdated_image() {
 	image=${ref%:*}
 	pin=${ref##*:}
 	latest=$(latest_tag "$image" "$pin")
-	[ "$pin" = "$latest" ] || report "$where: $image $pin -> $latest"
+	[ "$pin" = "$latest" ] || report "$where" "$image" "$pin" "$latest"
 }
 
 report_outdated_image_lines() {
@@ -123,7 +132,7 @@ report_outdated_root_dockerfile() {
 	while read -r name repo prefix; do
 		pin=$(dockerfile_arg Dockerfile "$name")
 		latest=$(latest_release "$repo" "$prefix")
-		[ "$pin" = "$latest" ] || report "Dockerfile: ARG $name $pin -> $latest"
+		[ "$pin" = "$latest" ] || report Dockerfile "ARG $name" "$pin" "$latest"
 	done <<<"$pins"
 }
 

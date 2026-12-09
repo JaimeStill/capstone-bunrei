@@ -1076,7 +1076,7 @@ func following(es []event.Event, id string) []event.Event {
 func TestWorker_ACancelDuringTheRunEndsItCancelled(t *testing.T) {
 	f, j := newFencingFixture(t, followLive)
 	var id string
-	var stopped atomic.Bool
+	stopped := make(chan bool, 1)
 	f.refuse = func(ctx context.Context, text string) aitest.Reply {
 		if text != "message 2" {
 			return nil
@@ -1086,8 +1086,9 @@ func TestWorker_ACancelDuringTheRunEndsItCancelled(t *testing.T) {
 		}
 		select {
 		case <-ctx.Done():
-			stopped.Store(true)
+			stopped <- true
 		case <-time.After(failsafe):
+			stopped <- false
 		}
 		return aitest.ErrorReply{Status: http.StatusServiceUnavailable}
 	}
@@ -1096,7 +1097,7 @@ func TestWorker_ACancelDuringTheRunEndsItCancelled(t *testing.T) {
 	if err := f.handle(t, f.worker(t), id); err != nil {
 		t.Fatalf("Handle = %v, want the job acknowledged", err)
 	}
-	if !stopped.Load() {
+	if !<-stopped {
 		t.Error("the run went on past the cancellation; want it ended")
 	}
 	got, err := f.root.Get(t.Context(), id)
@@ -1121,21 +1122,22 @@ func TestWorker_ACancelDuringTheRunEndsItCancelled(t *testing.T) {
 func TestWorker_ANewerStartedEndsTheRunAppendingNothing(t *testing.T) {
 	f, j := newFencingFixture(t, followLive)
 	var id string
-	var stopped atomic.Bool
+	stopped := make(chan bool, 1)
 	newer := make(chan string, 1)
 	f.refuse = func(ctx context.Context, text string) aitest.Reply {
 		if text != "message 2" {
 			return nil
 		}
-		a, err := jobs.New(f.broker, jobs.Options{}).Append(ctx, id, func(jobs.Job) (event.Event, error) { return started(t, 2), nil })
+		a, err := jobs.New(f.broker, jobs.Options{}).Append(t.Context(), id, func(jobs.Job) (event.Event, error) { return started(t, 2), nil })
 		if err != nil {
 			t.Errorf("Append started: %v", err)
 		}
 		newer <- a.Event.ID
 		select {
 		case <-ctx.Done():
-			stopped.Store(true)
+			stopped <- true
 		case <-time.After(failsafe):
+			stopped <- false
 		}
 		return aitest.ErrorReply{Status: http.StatusServiceUnavailable}
 	}
@@ -1144,7 +1146,7 @@ func TestWorker_ANewerStartedEndsTheRunAppendingNothing(t *testing.T) {
 	if err := f.handle(t, f.worker(t), id); err != nil {
 		t.Fatalf("Handle = %v, want the job acknowledged", err)
 	}
-	if !stopped.Load() {
+	if !<-stopped {
 		t.Error("the run went on past the newer started; want it ended")
 	}
 	es := f.journal(t, id)

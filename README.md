@@ -36,8 +36,8 @@ file tasks in [`mise-tasks/`](mise-tasks/). An agent (`MISE_ENV=agent`) also has
 | Task | Command | What it does |
 |------|---------|--------------|
 | `mise run check` | build, vet, `gofmt -l`, `go fix -diff`, `go mod tidy -diff`, `go test -race`, `golangci-lint run`, `lint-context`, `lint-references`, `scripts/check/secrets.sh` | The one read-only check, as CI runs it, through the step scripts in `scripts/check/`; the context and reference lints also run at the git top level when the project is nested |
-| `mise run currency` | `bash scripts/currency.sh` | Report requirements, Go version, tools, action and Dockerfile pins behind their latest |
-| `mise run upgrade` | `go mod edit -go=<current minor> -toolchain=none`, `go get <direct>@latest`, `go mod tidy`, `mise upgrade --bump --local`, then the Dockerfile's pins | Upgrade the go directive, requirements, tools, and the root Dockerfile's pins, rewriting `go.mod`, `mise.toml`, and `Dockerfile` |
+| `mise run currency` | `bash scripts/currency.sh` | Report requirements, Go version, tools, action and Dockerfile pins behind their latest, held ones with reasons |
+| `mise run upgrade` | `go mod edit -go=<current minor> -toolchain=none`, `go get <direct>@latest`, `go mod tidy`, `mise upgrade --bump --local`, then the Dockerfile's pins | Upgrade those pins, except held ones, rewriting `go.mod`, `mise.toml`, and `Dockerfile` |
 | `mise run build` | `go build -o bin/ ./...` | Build the commands into the git-ignored `bin/` |
 | `mise run serve` | `go run ./cmd/server` | Run the service locally, with the gateway key ([Secrets](#secrets)) |
 | `mise run integration` | `docker compose up -d --wait --build`, then `go test -race -count=1 -tags integration ./integration/` | Run the integration tier against the built service on the isolated compose stack, then tear the stack down |

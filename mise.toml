@@ -11,8 +11,8 @@ task.run_auto_install = false
 "aqua:google/go-containerregistry" = "0.22.1"
 "github:standards-lab/claude-plugins" = { version = "0.26.0", version_prefix = "marathon/v" }
 "github:standards-lab/docproc" = { version = "0.2.0", version_prefix = "tools/mail/v" }
-fnox = "1.50.0"
-go = "1.27.4"
+fnox = "1.52.0"
+go = "1.27.5"
 golangci-lint = "2.15.0"
 jq = "1.8.2"
 yq = "4.54.3"
@@ -20,11 +20,14 @@ yq = "4.54.3"
 [env]
 BUNREI_ENV = "local"
 GO_MODULES = ". client"
+HOLDS = '''
+github.com/standards-lab/docproc v0.13.0: v0.14.0 is breaking: it routes less content as text, so some documents whose text jobs read today, such as logs holding terminal escapes, would go unrouted
+'''
 
 [secrets.fnox]
 
 [tasks.currency]
-description = "Report every requirement, Go version, tool, and action pin behind its latest, running the script through bash since gonew drops its executable bit; writes nothing"
+description = "Report every requirement, Go version, tool, action pin, image tag, and Dockerfile pin behind its latest, a held one with its reason, running the script through bash since gonew drops its executable bit; writes nothing"
 run = "bash scripts/currency.sh"
 
 [tasks.build]
