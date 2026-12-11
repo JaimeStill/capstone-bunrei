@@ -23,9 +23,9 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   terminal escapes, or whose head is neither UTF-8 nor windows-1252, now routes as unrouted and
   yields no text output, where it used to be read as text. A byte order mark still makes content
   text.
-- **Breaking:** Bunrei requires go-web-sdk v0.22.0. A JSON request body whose strings hold invalid UTF-8 or an
-  unpaired surrogate escape, such as `\ud800`, is refused with 400 and changes nothing, where its
-  bad bytes were read as U+FFFD.
+- **Breaking:** Bunrei requires go-web-sdk v0.22.0. A JSON request body whose strings hold invalid
+  UTF-8 or an unpaired surrogate escape, such as `\ud800`, is refused with 400 and changes nothing,
+  where its bad bytes were read as U+FFFD.
 - Bunrei requires sqlate v0.9.0 and its PostgreSQL dialect v0.10.0. A page of the prompt-override
   list past the last, or an empty page after a cursor, now reports the total.
 - Bunrei requires docinfer v0.9.0 and its `postgres` cache v0.2.0, docproc's `storage` and
@@ -36,9 +36,10 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   carries a CRC32 checksum.
 - Bunrei is built with Go 1.27.5.
 - Bunrei requires go-messaging's `nats` provider v0.11.0. A follow that is waiting for events ends
-  within a few seconds when its stream is deleted or recreated. A worker whose stream was deleted and
-  created again re-creates its consumer instead of failing the service. A NATS connection that fails
-  to start names each server by scheme, host, and port, without any credentials its URL carries.
+  within a few seconds when its stream is deleted or recreated. A worker whose stream was deleted
+  and created again re-creates its consumer instead of failing the service. A NATS connection that
+  fails to start names each server by scheme, host, and port, without any credentials its URL
+  carries.
 - The image carries docproc-mail 0.2.1 and docproc-onenote 0.1.3. docproc-onenote, through
   onenote_parser 2.1.1's fix for GHSA-m4pm-6wqh-gmjr, refuses a file whose file chunk reference
   overflows with the parser's reason, where it caught a panic; neither tool's output otherwise
