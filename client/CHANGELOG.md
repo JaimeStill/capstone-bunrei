@@ -8,6 +8,8 @@ sub-module only; the service at the repository root is not released as a module.
 
 ## [Unreleased]
 
+## [v0.4.1] - 2026-12-11
+
 ### Changed
 
 - The module requires docinfer v0.9.0, docproc v0.14.1, and go-web-sdk v0.22.0. None of the
@@ -102,7 +104,8 @@ sub-module only; the service at the repository root is not released as a module.
 - Requires `github.com/standards-lab/docinfer` v0.6.0, `github.com/standards-lab/docproc`
   v0.10.0, and `github.com/standards-lab/go-web-sdk` v0.20.0.
 
-[Unreleased]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.4.0...HEAD
+[Unreleased]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.4.1...HEAD
+[v0.4.1]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.4.0...client/v0.4.1
 [v0.4.0]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.3.0...client/v0.4.0
 [v0.3.0]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.2.0...client/v0.3.0
 [v0.2.0]: https://github.com/JaimeStill/capstone-bunrei/compare/client/v0.1.0...client/v0.2.0

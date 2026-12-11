@@ -7,6 +7,8 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 
 ## [Unreleased]
 
+## [v0.2.0] - 2026-12-11
+
 ### Added
 
 - The NATS connections take credentials, through go-messaging's `nats` provider v0.11.0: a user and
@@ -21,7 +23,7 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   terminal escapes, or whose head is neither UTF-8 nor windows-1252, now routes as unrouted and
   yields no text output, where it used to be read as text. A byte order mark still makes content
   text.
-- Bunrei requires go-web-sdk v0.22.0. A JSON request body whose strings hold invalid UTF-8 or an
+- **Breaking:** Bunrei requires go-web-sdk v0.22.0. A JSON request body whose strings hold invalid UTF-8 or an
   unpaired surrogate escape, such as `\ud800`, is refused with 400 and changes nothing, where its
   bad bytes were read as U+FFFD.
 - Bunrei requires sqlate v0.9.0 and its PostgreSQL dialect v0.10.0. A page of the prompt-override
@@ -37,9 +39,10 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   within a few seconds when its stream is deleted or recreated. A worker whose stream was deleted and
   created again re-creates its consumer instead of failing the service. A NATS connection that fails
   to start names each server by scheme, host, and port, without any credentials its URL carries.
-- The image carries docproc-mail 0.2.1 and docproc-onenote 0.1.3. docproc-onenote refuses a file
-  whose file chunk reference overflows with the parser's reason, where it caught a panic; neither
-  tool's output otherwise changes.
+- The image carries docproc-mail 0.2.1 and docproc-onenote 0.1.3. docproc-onenote, through
+  onenote_parser 2.1.1's fix for GHSA-m4pm-6wqh-gmjr, refuses a file whose file chunk reference
+  overflows with the parser's reason, where it caught a panic; neither tool's output otherwise
+  changes.
 
 ## [v0.1.1] - 2026-12-02
 
@@ -66,6 +69,7 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
   on port 8080.
 - The tags `0.1.0`, `0.1`, and `latest`.
 
-[Unreleased]: https://github.com/JaimeStill/capstone-bunrei/compare/image/v0.1.1...HEAD
+[Unreleased]: https://github.com/JaimeStill/capstone-bunrei/compare/image/v0.2.0...HEAD
+[v0.2.0]: https://github.com/JaimeStill/capstone-bunrei/compare/image/v0.1.1...image/v0.2.0
 [v0.1.1]: https://github.com/JaimeStill/capstone-bunrei/compare/image/v0.1.0...image/v0.1.1
 [v0.1.0]: https://github.com/JaimeStill/capstone-bunrei/releases/tag/image/v0.1.0
