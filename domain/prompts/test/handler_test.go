@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -93,6 +94,8 @@ func TestRoutes_RefusalsBeforeTheStoreAreProblems(t *testing.T) {
 		{"a profile not served", "POST", "/api/prompt-overrides", create("standard@v9", client.StageVision, "terse", "Be terse."), http.StatusUnprocessableEntity, client.ProblemUnknownProfile},
 		{"a stage the profile doesn't run", "POST", "/api/prompt-overrides", create("silent@v1", client.StageTranscription, "terse", "Be terse."), http.StatusUnprocessableEntity, client.ProblemUnknownProfile},
 		{"a body that is not the JSON", "POST", "/api/prompt-overrides", []byte(`{"profile":`), http.StatusBadRequest, client.ProblemInvalidRequest},
+		{"a body holding invalid UTF-8", "POST", "/api/prompt-overrides", []byte("{\"profile\":\"standard@v1\",\"stage\":\"vision\",\"name\":\"ters\xffe\",\"instructions\":\"Be terse.\"}"), http.StatusBadRequest, client.ProblemInvalidRequest},
+		{"a body holding an unpaired surrogate escape", "POST", "/api/prompt-overrides", []byte(`{"profile":"standard@v1","stage":"vision","name":"terse\ud800","instructions":"Be terse."}`), http.StatusBadRequest, client.ProblemInvalidRequest},
 		{"a body past the limit", "POST", "/api/prompt-overrides", create("standard@v1", client.StageVision, "terse", strings.Repeat("x", prompts.BodyLimit)), http.StatusRequestEntityTooLarge, client.ProblemContentTooLarge},
 		{"a Get of an ID that is not a UUID", "GET", "/api/prompt-overrides/override-1", nil, http.StatusBadRequest, client.ProblemInvalidRequest},
 		{"an Update whose body names another override", "PUT", "/api/prompt-overrides/" + id, update, http.StatusBadRequest, client.ProblemInvalidRequest},
@@ -130,5 +133,16 @@ func TestRoutes_RefusalsBeforeTheStoreAreProblems(t *testing.T) {
 				t.Errorf("the refusal reached the store: %v", calls)
 			}
 		})
+	}
+}
+
+func TestRoutes_CreateDecodesUTF8AndPairedSurrogates(t *testing.T) {
+	srv, rec := serve(t)
+	send(t, srv, "POST", "/api/prompt-overrides", []byte(`{"profile":"standard@v1","stage":"vision","name":"tersé \ud83d\ude00","instructions":"Be terse."}`))
+	inserts := rec.SQL(sqltest.OpExec)
+	calls := rec.Calls()
+	if len(inserts) != 1 || !strings.HasPrefix(inserts[0], "INSERT INTO prompt_override") ||
+		!slices.ContainsFunc(calls, func(c sqltest.Call) bool { return slices.Contains(c.Args, any("tersé 😀")) }) {
+		t.Errorf("store calls = %v, want one insert of the name tersé 😀", calls)
 	}
 }

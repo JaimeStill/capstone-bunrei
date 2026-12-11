@@ -10,7 +10,8 @@ sub-module only; the service at the repository root is not released as a module.
 
 ### Changed
 
-- The module requires docinfer v0.8.0, docproc v0.13.0, and go-web-sdk v0.21.0.
+- The module requires docinfer v0.9.0, docproc v0.14.1, and go-web-sdk v0.22.0. None of the
+  module's own types changes.
 
 ## [v0.4.0] - 2026-11-29
 

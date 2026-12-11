@@ -7,12 +7,39 @@ tag publishes the image for linux/amd64 only, built from the repository's root `
 
 ## [Unreleased]
 
+### Added
+
+- The NATS connections take credentials, through go-messaging's `nats` provider v0.11.0: a user and
+  password, a token, or a credentials file, set by `BUNREI_NATS_USER`, `BUNREI_NATS_PASSWORD`,
+  `BUNREI_NATS_TOKEN`, or `BUNREI_NATS_CREDS_FILE`, and their `BUNREI_NATS_QUEUE_` counterparts for
+  the work queue. The service refuses to start with two forms at once, or a user or password alone.
+
 ### Changed
 
+- **Breaking:** Bunrei requires docproc v0.14.1, whose routing reads less content as text. Content
+  of no routed signature whose head holds a control byte (but no NUL byte), such as a log holding
+  terminal escapes, or whose head is neither UTF-8 nor windows-1252, now routes as unrouted and
+  yields no text output, where it used to be read as text. A byte order mark still makes content
+  text.
+- Bunrei requires go-web-sdk v0.22.0. A JSON request body whose strings hold invalid UTF-8 or an
+  unpaired surrogate escape, such as `\ud800`, is refused with 400 and changes nothing, where its
+  bad bytes were read as U+FFFD.
+- Bunrei requires sqlate v0.9.0 and its PostgreSQL dialect v0.10.0. A page of the prompt-override
+  list past the last, or an empty page after a cursor, now reports the total.
+- Bunrei requires docinfer v0.9.0 and its `postgres` cache v0.2.0, docproc's `storage` and
+  `postgres` modules v0.2.0, go-database v0.14.0 and its `postgres` provider v0.8.0, and
+  go-messaging v0.11.0 and its `postgres` provider v0.8.0.
+- Bunrei requires go-storage v0.9.0 and its `s3` provider v0.4.0. An upload to the object store in
+  parts holds at most part size × (concurrency + 2) bytes of a body at once, and a one-part upload
+  carries a CRC32 checksum.
 - Bunrei is built with Go 1.27.5.
-- Bunrei requires go-messaging's `nats` provider v0.10.1. A follow that is waiting for events ends
+- Bunrei requires go-messaging's `nats` provider v0.11.0. A follow that is waiting for events ends
   within a few seconds when its stream is deleted or recreated. A worker whose stream was deleted and
-  created again re-creates its consumer instead of failing the service.
+  created again re-creates its consumer instead of failing the service. A NATS connection that fails
+  to start names each server by scheme, host, and port, without any credentials its URL carries.
+- The image carries docproc-mail 0.2.1 and docproc-onenote 0.1.3. docproc-onenote refuses a file
+  whose file chunk reference overflows with the parser's reason, where it caught a panic; neither
+  tool's output otherwise changes.
 
 ## [v0.1.1] - 2026-12-02
 
