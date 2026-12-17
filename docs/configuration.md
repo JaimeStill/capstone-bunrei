@@ -21,7 +21,7 @@ rewritten only once it is older than that.
 
 ## Gateway
 
-`gateway` configures how Bunrei reaches Torii, ai-hosting's model gateway, over Chat
+`gateway` configures how Bunrei reaches the model gateway, agentgateway, over Chat
 Completions. Its HTTPS certificate comes from the lab's own CA, which the host or container running
 Bunrei must trust:
 

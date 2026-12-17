@@ -19,14 +19,14 @@
 //     gateway's [Aliases] at the stand-in gateway through
 //     BUNREI_GATEWAY_ALIASES_<ALIAS>, and gives the process [Token] as
 //     AI_GATEWAY_TOKEN.
-//   - [Torii] stands in for the model gateway, answering each alias's
-//     model listing, such as [Listing], Torii's own.
+//   - [ModelGateway] stands in for the model gateway, answering each alias's
+//     model listing, such as [Listing], the gateway's own.
 //   - [NATSURL] is that NATS server, so a test can inspect the streams the
 //     service provisions.
 //   - [Database] opens the harness's own pool on that database, to read
 //     beneath the API.
 //   - [Compose] loads the configuration as the binary does, under the
-//     same variables, its gateway a Torii answering the Listing, and
+//     same variables, its gateway a ModelGateway answering the Listing, and
 //     returns the App over it, unbuilt, so a test can build and drive a
 //     node no route reaches.
 //   - [Start] runs the service on a reserved port and returns once it is

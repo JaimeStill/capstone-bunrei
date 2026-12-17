@@ -53,9 +53,9 @@ const Token = "harness-consumer-key"
 // Aliases is each alias the base configuration's gateway block names.
 var Aliases = []string{"vision", "audio", "agent", "embedding"}
 
-// Listing is the model listing of every alias in Aliases, as Torii answers
-// an alias's /v1/models: the alias as the model's id, with the model its
-// row serves as the root.
+// Listing is the model listing of every alias in Aliases, as the model
+// gateway answers an alias's /v1/models: the alias as the model's id,
+// with the model its row serves as the root.
 var Listing = []string{
 	`{"id":"vision","object":"model","owned_by":"gateway","root":"nvidia/Gemma-4-26B-A4B-NVFP4"}`,
 	`{"id":"audio","object":"model","owned_by":"gateway","root":"google/gemma-4-E4B-it"}`,
@@ -63,10 +63,10 @@ var Listing = []string{
 	`{"id":"embedding","object":"model","owned_by":"gateway","root":"intfloat/multilingual-e5-large"}`,
 }
 
-// Torii stands in for the model gateway: one loopback endpoint, closed when
-// the test ends, that answers every alias's model listing with entries,
+// ModelGateway stands in for the model gateway: one loopback endpoint,
+// closed when the test ends, that answers every alias's model listing with entries,
 // each a whole JSON object.
-func Torii(t testing.TB, entries ...string) *aitest.Endpoint {
+func ModelGateway(t testing.TB, entries ...string) *aitest.Endpoint {
 	t.Helper()
 	return aitest.Serve(t, aitest.Routes{Models: func(context.Context, aitest.ModelsRequest) aitest.Reply {
 		var r aitest.ModelsReply
@@ -133,7 +133,7 @@ func Main(m *testing.M) {
 // against the compose database.
 type Options struct {
 	// Gateway is the stand-in gateway every alias is aimed at. Nil starts a
-	// Torii answering the Listing.
+	// ModelGateway answering the Listing.
 	Gateway *aitest.Endpoint
 	// Env appends further KEY=VALUE overrides, applied last.
 	Env []string
@@ -228,7 +228,7 @@ func Run(t testing.TB, opts Options) processtest.Result {
 func serviceEnvironment(t testing.TB, opts Options, addr string) []string {
 	t.Helper()
 	if opts.Gateway == nil {
-		opts.Gateway = Torii(t, Listing...)
+		opts.Gateway = ModelGateway(t, Listing...)
 	}
 	return environment(opts, addr, t.TempDir())
 }
@@ -293,7 +293,7 @@ func Database(t testing.TB) *sql.DB {
 
 // Compose loads the service's configuration as the binary does, from the
 // module root's base file with the harness's variables pointing it at the
-// compose stack, its gateway aliases at a Torii answering the Listing, and
+// compose stack, its gateway aliases at a ModelGateway answering the Listing, and
 // its jobs' work_dir at a temporary directory of the test's own and its
 // excluded routes at Launch's, and returns the App described over it,
 // unbuilt, so a test can Build and drive a node no route reaches, such as
@@ -305,7 +305,7 @@ func Compose(t *testing.T) *app.App {
 	t.Helper()
 	t.Chdir("..")
 	t.Setenv("BUNREI_ENV", "")
-	for _, kv := range slices.Concat(jobs(t.TempDir()), stack(), gateway(Torii(t, Listing...))) {
+	for _, kv := range slices.Concat(jobs(t.TempDir()), stack(), gateway(ModelGateway(t, Listing...))) {
 		name, value, _ := strings.Cut(kv, "=")
 		t.Setenv(name, value)
 	}

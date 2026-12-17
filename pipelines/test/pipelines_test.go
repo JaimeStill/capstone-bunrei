@@ -41,7 +41,7 @@ var everyAlias = []string{
 	`{"id":"embedding","root":"intfloat/multilingual-e5-large"}`,
 }
 
-func torii(t *testing.T, models func(context.Context, aitest.ModelsRequest) aitest.Reply) *aitest.Endpoint {
+func modelGateway(t *testing.T, models func(context.Context, aitest.ModelsRequest) aitest.Reply) *aitest.Endpoint {
 	t.Helper()
 	return aitest.Serve(t, aitest.Routes{Models: models})
 }
@@ -103,7 +103,7 @@ func newSet(t *testing.T, profiles ...pipelines.Profile) *pipelines.Set {
 }
 
 func TestStart_BuildsEachProfilesPipeline(t *testing.T) {
-	e := torii(t, listing(everyAlias...))
+	e := modelGateway(t, listing(everyAlias...))
 	set := newSet(t, newProfile(t, "standard@v1", e), newProfile(t, "standard@v2", e))
 	if got := set.Names(); len(got) != 0 {
 		t.Errorf("Names before Start = %v, want none", got)
@@ -141,7 +141,7 @@ func TestStart_BuildsEachProfilesPipeline(t *testing.T) {
 }
 
 func TestStart_FailsNamingTheProfileAndCapability(t *testing.T) {
-	e := torii(t, listing(everyAlias[0], everyAlias[1], everyAlias[3]))
+	e := modelGateway(t, listing(everyAlias[0], everyAlias[1], everyAlias[3]))
 	set := newSet(t, newProfile(t, "standard@v1", e))
 
 	err := set.Start(t.Context())
@@ -162,7 +162,7 @@ func TestStart_FailsNamingTheProfileAndCapability(t *testing.T) {
 }
 
 func TestStart_NamesTheListingAnEndpointRefused(t *testing.T) {
-	e := torii(t, func(context.Context, aitest.ModelsRequest) aitest.Reply {
+	e := modelGateway(t, func(context.Context, aitest.ModelsRequest) aitest.Reply {
 		return aitest.ErrorReply{Status: http.StatusUnauthorized, Message: "no key"}
 	})
 	set := newSet(t, newProfile(t, "standard@v1", e))
@@ -179,7 +179,7 @@ func TestStart_NamesTheListingAnEndpointRefused(t *testing.T) {
 }
 
 func TestStart_FailsOnTheCache(t *testing.T) {
-	e := torii(t, listing(everyAlias...))
+	e := modelGateway(t, listing(everyAlias...))
 	bounds, err := docinfer.NewBounds(1, 1, 1, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -266,7 +266,7 @@ func prompts(t *testing.T, pr docinfer.Profile) (vision, transcription string) {
 }
 
 func TestStart_HandsDocinferTheComposedPrompts(t *testing.T) {
-	e := torii(t, listing(everyAlias...))
+	e := modelGateway(t, listing(everyAlias...))
 	p := newProfile(t, "standard@v1", e)
 	p.Specification = pipelines.Specification{Vision: "Use Markdown.", Transcription: "Spell names as written."}
 	set := newSet(t, p)
@@ -302,7 +302,7 @@ func TestStart_HandsDocinferTheComposedPrompts(t *testing.T) {
 }
 
 func TestPrompts_NilForAStageTheProfileDoesntRun(t *testing.T) {
-	e := torii(t, listing(everyAlias...))
+	e := modelGateway(t, listing(everyAlias...))
 	p := newProfile(t, "standard@v1", e)
 	p.Settings.Transcription = nil
 	set := newSet(t, p)
@@ -314,7 +314,7 @@ func TestPrompts_NilForAStageTheProfileDoesntRun(t *testing.T) {
 }
 
 func TestStart_NoSpecificationSendsTheSettingsPromptsUnchanged(t *testing.T) {
-	e := torii(t, listing(everyAlias...))
+	e := modelGateway(t, listing(everyAlias...))
 	p := newProfile(t, "standard@v1", e)
 	set := newSet(t, p)
 
@@ -336,7 +336,7 @@ func TestStart_NoSpecificationSendsTheSettingsPromptsUnchanged(t *testing.T) {
 
 func TestBuild_TheDefaultPromptsBuildTheStartupProfileListingNothing(t *testing.T) {
 	var listings atomic.Int64
-	e := torii(t, func(ctx context.Context, req aitest.ModelsRequest) aitest.Reply {
+	e := modelGateway(t, func(ctx context.Context, req aitest.ModelsRequest) aitest.Reply {
 		listings.Add(1)
 		return listing(everyAlias...)(ctx, req)
 	})
@@ -366,7 +366,7 @@ func TestBuild_TheDefaultPromptsBuildTheStartupProfileListingNothing(t *testing.
 }
 
 func TestBuild_OtherInstructionsChangeTheStagesIdentityAlone(t *testing.T) {
-	e := torii(t, listing(everyAlias...))
+	e := modelGateway(t, listing(everyAlias...))
 	p := newProfile(t, "standard@v1", e)
 	p.Specification = pipelines.Specification{Vision: "Use Markdown."}
 	set := newSet(t, p)
@@ -399,7 +399,7 @@ func TestBuild_OtherInstructionsChangeTheStagesIdentityAlone(t *testing.T) {
 }
 
 func TestBuild_Refuses(t *testing.T) {
-	e := torii(t, listing(everyAlias...))
+	e := modelGateway(t, listing(everyAlias...))
 	set := newSet(t, newProfile(t, "standard@v1", e))
 	defaults, _ := set.Prompts("standard@v1")
 	if _, err := set.Build("standard@v1", defaults); err == nil {

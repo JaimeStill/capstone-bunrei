@@ -54,11 +54,11 @@ func lastSequence(t *testing.T, js jetstream.JetStream, stream string) uint64 {
 }
 
 func TestProfiles_StartResolvesEveryProfile(t *testing.T) {
-	torii := integration.Torii(t, integration.Listing...)
-	s := integration.Start(t, integration.Options{Gateway: torii})
+	gateway := integration.ModelGateway(t, integration.Listing...)
+	s := integration.Start(t, integration.Options{Gateway: gateway})
 	assertReady(t, s.Client())
 
-	reqs := torii.Requests()
+	reqs := gateway.Requests()
 	if len(reqs) == 0 {
 		t.Fatal("the gateway got no request; want each capability's model listing")
 	}
@@ -82,7 +82,7 @@ func TestProfiles_AnUnresolvableProfileFailsTheStart(t *testing.T) {
 			listing = append(listing, entry)
 		}
 	}
-	s := integration.Launch(t, integration.Options{Gateway: integration.Torii(t, listing...)})
+	s := integration.Launch(t, integration.Options{Gateway: integration.ModelGateway(t, listing...)})
 
 	if code := s.Wait(t); code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
@@ -105,8 +105,8 @@ func TestProfiles_ABadSettingFailsBeforeAnyRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	torii := integration.Torii(t, integration.Listing...)
-	s := integration.Launch(t, integration.Options{Gateway: torii, Env: []string{"BUNREI_PROFILES=" + string(profiles)}})
+	gateway := integration.ModelGateway(t, integration.Listing...)
+	s := integration.Launch(t, integration.Options{Gateway: gateway, Env: []string{"BUNREI_PROFILES=" + string(profiles)}})
 
 	if code := s.Wait(t); code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
@@ -117,7 +117,7 @@ func TestProfiles_ABadSettingFailsBeforeAnyRequest(t *testing.T) {
 			t.Errorf("output = %q, want it to name %s", out, want)
 		}
 	}
-	if reqs := torii.Requests(); len(reqs) != 0 {
+	if reqs := gateway.Requests(); len(reqs) != 0 {
 		t.Errorf("the gateway got %d requests, want none: the setting fails before any", len(reqs))
 	}
 }
