@@ -17,7 +17,7 @@ import (
 
 func withProfile() *config.Config {
 	cfg := configtest.Minimal()
-	cfg.Gateway.Aliases = configtest.Aliases("http://torii.internal:3000/v1")
+	cfg.Gateway.Aliases = configtest.Aliases("http://gateway.internal:3000/v1")
 	cfg.Profiles = config.ProfilesConfig{configtest.Profile("standard", 1)}
 	return cfg
 }

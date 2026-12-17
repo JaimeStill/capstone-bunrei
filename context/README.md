@@ -3,8 +3,8 @@
 Bunrei (分霊, a kami's spirit divided so it can live in a new shrine while the original stays
 whole) is capstone.data-intelligence's processing service. It never knows its caller: it turns
 files and records into metadata, extracted text, inferences, chunks, and embeddings with docproc,
-docinfer, and go-ai through Torii, and emits them as ordered events closed by a manifest, leaving
-the source untouched.
+docinfer, and go-ai through the model gateway, and emits them as ordered events closed by a
+manifest, leaving the source untouched.
 
 It is generated from go-web-sdk-template. Its goal, `capstone.data-intelligence.bunrei`, has synced, and
 what it left is the coordinator's `standards-lab/roadmap/bunrei-backlog.toml`. The capstone's

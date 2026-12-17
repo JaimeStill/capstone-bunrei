@@ -21,15 +21,16 @@ const (
 	gatewayTokenVariable = "AI_GATEWAY_TOKEN"
 )
 
-// GatewayConfig is how Bunrei reaches Torii, the model gateway, which it speaks Chat Completions
-// to. Aliases maps each alias a profile's capability names as its endpoint, or its embeddings
-// name as their tokenizer, to the alias's base URL, such as https://agentgateway.lab.internal/vision/v1.
-// ResponseHeaderTimeout is the transport's wait for a reply's header, 0 waiting for as long as
-// the reply takes; a reply that isn't streamed, as docinfer's aren't, sends its header with the
-// whole reply, so it bounds each model request. Retry is go-ai's retry policy for a request the
-// gateway may answer later, such as one its request bucket refuses. Token is Bunrei's consumer
-// key, sent as the bearer token of every request; no file carries it, and Finalize reads it from
-// AI_GATEWAY_TOKEN. Pointer fields distinguish unset from zero.
+// GatewayConfig is how Bunrei reaches the model gateway, agentgateway, which it speaks Chat
+// Completions to. Aliases maps each alias a profile's capability names as its endpoint, or its
+// embeddings name as their tokenizer, to the alias's base URL, such as
+// https://agentgateway.lab.internal/vision/v1. ResponseHeaderTimeout is the transport's wait for a
+// reply's header, 0 waiting for as long as the reply takes; a reply that isn't streamed, as
+// docinfer's aren't, sends its header with the whole reply, so it bounds each model request. Retry
+// is go-ai's retry policy for a request the gateway may answer later, such as one its request
+// bucket refuses. Token is Bunrei's consumer key, sent as the bearer token of every request; no
+// file carries it, and Finalize reads it from AI_GATEWAY_TOKEN. Pointer fields distinguish unset
+// from zero.
 type GatewayConfig struct {
 	Aliases               map[string]string   `json:"aliases"`
 	ResponseHeaderTimeout *libconfig.Duration `json:"response_header_timeout"`
