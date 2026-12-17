@@ -21,12 +21,13 @@ rewritten only once it is older than that.
 
 ## Gateway
 
-`gateway` configures how Bunrei reaches Torii, the model gateway ai-hosting runs on gb10-2, over
-Chat Completions:
+`gateway` configures how Bunrei reaches Torii, ai-hosting's model gateway, over Chat
+Completions. Its HTTPS certificate comes from the lab's own CA, which the host or container running
+Bunrei must trust:
 
 - `aliases` maps each alias a profile names as an endpoint or tokenizer to its base URL;
   `config.json` names `vision`, `audio`, `agent`, and `embedding`, each under
-  `http://gb10-2:3000/`. `BUNREI_GATEWAY_ALIASES_<ALIAS>` overrides an alias a file names.
+  `https://agentgateway.lab.internal/`. `BUNREI_GATEWAY_ALIASES_<ALIAS>` overrides an alias a file names.
 - `response_header_timeout` (600s) is how long the transport waits for each reply's header; 0
   waits as long as the reply takes (`BUNREI_GATEWAY_RESPONSE_HEADER_TIMEOUT`).
 - `retry` is go-ai's retry policy for a request the gateway may answer later: `max_attempts` (3),
