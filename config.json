@@ -83,10 +83,10 @@
   },
   "gateway": {
     "aliases": {
-      "vision": "http://gb10-2:3000/vision/v1",
-      "audio": "http://gb10-2:3000/audio/v1",
-      "agent": "http://gb10-2:3000/agent/v1",
-      "embedding": "http://gb10-2:3000/embedding/v1"
+      "vision": "https://agentgateway.lab.internal/vision/v1",
+      "audio": "https://agentgateway.lab.internal/audio/v1",
+      "agent": "https://agentgateway.lab.internal/agent/v1",
+      "embedding": "https://agentgateway.lab.internal/embedding/v1"
     },
     "response_header_timeout": "600s",
     "retry": {

@@ -81,7 +81,7 @@ func TestGateway_FinalizeRejectsInvalidSettings(t *testing.T) {
 	for _, tc := range []struct {
 		name, value, want string
 	}{
-		{"BUNREI_GATEWAY_ALIASES_AUDIO", "gb10-2:3000/audio/v1", `aliases "audio"`},
+		{"BUNREI_GATEWAY_ALIASES_AUDIO", "agentgateway.lab.internal:443/audio/v1", `aliases "audio"`},
 		{"BUNREI_GATEWAY_ALIASES_AUDIO", "ftp://gb10-2/audio", `aliases "audio"`},
 		{"BUNREI_GATEWAY_RESPONSE_HEADER_TIMEOUT", "-1s", "response_header_timeout"},
 		{"BUNREI_GATEWAY_RESPONSE_HEADER_TIMEOUT", "soon", "BUNREI_GATEWAY_RESPONSE_HEADER_TIMEOUT"},
